@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model delivery_assignments {
+  assignment_id     Int               @id @default(autoincrement())
+  request_id        Int
+  driver_id         Int
+  status            String            @db.VarChar(25)
+  accepted_at       DateTime?         @db.Timestamp(6)
+  created_at        DateTime?         @default(now()) @db.Timestamp(6)
+  updated_at        DateTime?         @default(now()) @db.Timestamp(6)
+  users             users             @relation(fields: [driver_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  delivery_requests delivery_requests @relation(fields: [request_id], references: [request_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model delivery_requests {
+  request_id                                                       Int                    @id @default(autoincrement())
+  buyer_id                                                         Int
+  product_id                                                       Int
+  pickup_address_id                                                Int
+  delivery_address_id                                              Int
+  quantity                                                         Int
+  unit_price_at_request                                            Decimal                @db.Decimal(10, 2)
+  status                                                           String                 @db.VarChar(25)
+  created_at                                                       DateTime?              @default(now()) @db.Timestamp(6)
+  updated_at                                                       DateTime?              @default(now()) @db.Timestamp(6)
+  delivery_assignments                                             delivery_assignments[]
+  users                                                            users                  @relation(fields: [buyer_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  user_address_delivery_requests_delivery_address_idTouser_address user_address           @relation("delivery_requests_delivery_address_idTouser_address", fields: [delivery_address_id], references: [address_id], onDelete: NoAction, onUpdate: NoAction)
+  user_address_delivery_requests_pickup_address_idTouser_address   user_address           @relation("delivery_requests_pickup_address_idTouser_address", fields: [pickup_address_id], references: [address_id], onDelete: NoAction, onUpdate: NoAction)
+  products                                                         products               @relation(fields: [product_id], references: [product_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model driver_routes {
+  route_id             Int       @id @default(autoincrement())
+  driver_id            Int
+  source_location      String    @db.VarChar(150)
+  destination_location String    @db.VarChar(150)
+  selected_at          DateTime? @default(now()) @db.Timestamp(6)
+  users                users     @relation(fields: [driver_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model products {
+  product_id         Int                 @id @default(autoincrement())
+  seller_id          Int
+  product_name       String              @db.VarChar(150)
+  description        String?
+  price              Decimal             @db.Decimal(10, 2)
+  available_quantity Int
+  image_url          String?
+  village            String              @db.VarChar(100)
+  status             String              @db.VarChar(20)
+  created_at         DateTime?           @default(now()) @db.Timestamp(6)
+  updated_at         DateTime?           @default(now()) @db.Timestamp(6)
+  delivery_requests  delivery_requests[]
+  users              users               @relation(fields: [seller_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model roles {
+  role_id    Int          @id @default(autoincrement())
+  role_name  String       @unique @db.VarChar(20)
+  user_roles user_roles[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model user_address {
+  address_id                                                            Int                 @id(map: "user_addresses_pkey") @default(autoincrement())
+  user_id                                                               Int
+  address_line                                                          String?             @db.VarChar(200)
+  village                                                               String              @db.VarChar(100)
+  mandal                                                                String              @db.VarChar(100)
+  district                                                              String              @db.VarChar(100)
+  state                                                                 String              @db.VarChar(100)
+  pincode                                                               String              @db.VarChar(10)
+  country                                                               String?             @default("India") @db.VarChar(100)
+  latitude                                                              Decimal?            @db.Decimal(10, 7)
+  longitude                                                             Decimal?            @db.Decimal(10, 7)
+  address_type                                                          String?             @db.VarChar(20)
+  is_default                                                            Boolean?            @default(false)
+  created_at                                                            DateTime?           @default(now()) @db.Timestamp(6)
+  delivery_requests_delivery_requests_delivery_address_idTouser_address delivery_requests[] @relation("delivery_requests_delivery_address_idTouser_address")
+  delivery_requests_delivery_requests_pickup_address_idTouser_address   delivery_requests[] @relation("delivery_requests_pickup_address_idTouser_address")
+  users                                                                 users               @relation(fields: [user_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction, map: "user_addresses_user_id_fkey")
+}
+
+model user_roles {
+  user_id     Int
+  role_id     Int
+  assigned_at DateTime? @default(now()) @db.Timestamp(6)
+  roles       roles     @relation(fields: [role_id], references: [role_id], onDelete: NoAction, onUpdate: NoAction)
+  users       users     @relation(fields: [user_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([user_id, role_id])
+}
+
+model users {
+  user_id              Int                    @id @default(autoincrement())
+  name                 String                 @db.VarChar(100)
+  phone                String                 @unique @db.VarChar(15)
+  created_at           DateTime?              @default(now()) @db.Timestamp(6)
+  updated_at           DateTime?              @default(now()) @db.Timestamp(6)
+  delivery_assignments delivery_assignments[]
+  delivery_requests    delivery_requests[]
+  driver_routes        driver_routes[]
+  products             products[]
+  user_address         user_address[]
+  user_roles           user_roles[]
+}

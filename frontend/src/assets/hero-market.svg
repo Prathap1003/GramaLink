@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7EFE1"/>
+      <stop offset="100%" stop-color="#E7DFCE"/>
+    </linearGradient>
+    <linearGradient id="field" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#40916C"/>
+      <stop offset="100%" stop-color="#1B4332"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="520" fill="url(#sky)"/>
+  <!-- Morning Sun -->
+  <circle cx="650" cy="110" r="56" fill="#F4C95D" opacity="0.85"/>
+  <circle cx="650" cy="110" r="82" fill="#F4C95D" opacity="0.22"/>
+  <!-- Distant Hills & Fields -->
+  <path d="M0 320 Q200 250 420 300 T800 280 L800 520 L0 520 Z" fill="#74C69D" opacity="0.5"/>
+  <path d="M0 360 Q260 310 520 350 T800 340 L800 520 L0 520 Z" fill="url(#field)"/>
+  <!-- Village Market Canopy -->
+  <path d="M120 220 L460 220 L490 270 L90 270 Z" fill="#1B4332"/>
+  <path d="M140 220 L180 220 L170 270 L130 270 Z" fill="#FAF7F2" opacity="0.2"/>
+  <path d="M240 220 L280 220 L270 270 L230 270 Z" fill="#FAF7F2" opacity="0.2"/>
+  <path d="M340 220 L380 220 L370 270 L330 270 Z" fill="#FAF7F2" opacity="0.2"/>
+  <rect x="130" y="270" width="12" height="150" fill="#6B5B4D"/>
+  <rect x="438" y="270" width="12" height="150" fill="#6B5B4D"/>
+  <!-- Market Counter -->
+  <rect x="115" y="345" width="350" height="75" rx="10" fill="#8C6D53"/>
+  <rect x="115" y="345" width="350" height="16" rx="6" fill="#B08968"/>
+  <!-- Farmer & Seller Figures -->
+  <circle cx="230" cy="285" r="24" fill="#8D5524"/>
+  <path d="M196 345 C196 314 264 314 264 345 Z" fill="#FAF7F2"/>
+  <path d="M204 275 Q230 255 256 275 Z" fill="#E9C46A"/>
+  <circle cx="355" cy="292" r="22" fill="#9C6137"/>
+  <path d="M322 345 C322 318 388 318 388 345 Z" fill="#D97706"/>
+  <!-- Woven Baskets of Fresh Produce -->
+  <ellipse cx="190" cy="340" rx="34" ry="16" fill="#C68B59"/>
+  <circle cx="178" cy="332" r="10" fill="#DC2626"/>
+  <circle cx="195" cy="330" r="10" fill="#EF4444"/>
+  <circle cx="205" cy="336" r="9" fill="#DC2626"/>
+  <ellipse cx="290" cy="340" rx="34" ry="16" fill="#C68B59"/>
+  <circle cx="280" cy="332" r="10" fill="#52B788"/>
+  <circle cx="296" cy="330" r="10" fill="#2D6A4F"/>
+  <circle cx="306" cy="336" r="9" fill="#40916C"/>
+  <ellipse cx="395" cy="340" rx="34" ry="16" fill="#C68B59"/>
+  <circle cx="385" cy="332" r="10" fill="#F59E0B"/>
+  <circle cx="402" cy="331" r="10" fill="#D97706"/>
+  <!-- Delivery Three-Wheeler Silhouette on Village Road -->
+  <rect x="540" y="340" width="145" height="62" rx="12" fill="#2D6A4F"/>
+  <rect x="548" y="352" width="58" height="34" rx="6" fill="#D8F3DC"/>
+  <rect x="615" y="355" width="56" height="32" rx="4" fill="#B08968"/>
+  <circle cx="570" cy="405" r="18" fill="#1F2421"/>
+  <circle cx="570" cy="405" r="7" fill="#E5DFD5"/>
+  <circle cx="660" cy="405" r="18" fill="#1F2421"/>
+  <circle cx="660" cy="405" r="7" fill="#E5DFD5"/>
+</svg>

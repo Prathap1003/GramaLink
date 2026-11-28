@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+coverage/
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.cache
+
+# Editor
+.vscode/
+.idea/
+
+# Generated Prisma files
+.prisma/
+backend/current_env.txt
+backend/prisma/seed_new.js
+backend/test-db.js
