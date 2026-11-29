@@ -1,16 +1,15 @@
-import { useState } from 'react';
 import StatusBadge from '../components/StatusBadge';
-import VoiceAssistantBar from '../components/VoiceAssistantBar';
 import { useApp } from '../context/AppContext';
 
 export default function ActivityPage() {
   const {
     t,
     activitySummary,
+    activityTab: tab,
+    setActivityTab: setTab,
     navigateTo,
     respondShoppingApproval,
   } = useApp();
-  const [tab, setTab] = useState('all');
 
   const buyerOrders = activitySummary?.buyerOrders || [];
   const sellerOrders = activitySummary?.sellerOrders || [];
@@ -47,8 +46,6 @@ export default function ActivityPage() {
           ))}
         </div>
       </div>
-
-      <VoiceAssistantBar />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
         {(tab === 'all' || tab === 'marketplace') && (

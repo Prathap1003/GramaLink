@@ -11,6 +11,8 @@ export default function ProfilePage() {
     profiles,
     switchParticipant,
     userProfile,
+    profileDraft,
+    setProfileDraft,
     saveProfile,
     addAddress,
     firebaseUser,
@@ -19,11 +21,14 @@ export default function ProfilePage() {
     showToast,
   } = useApp();
 
-  const [name, setName] = useState(userProfile.name || '');
-  const [phone, setPhone] = useState(userProfile.phone || '');
-  const [preferredLanguage, setPreferredLanguage] = useState(
-    userProfile.preferredLanguage || 'en'
-  );
+  const name = profileDraft.name ?? userProfile.name ?? '';
+  const phone = profileDraft.phone ?? userProfile.phone ?? '';
+  const preferredLanguage = profileDraft.preferredLanguage ?? userProfile.preferredLanguage ?? 'en';
+  const setName = (val) => setProfileDraft((prev) => ({ ...prev, name: val }));
+  const setPhone = (val) => setProfileDraft((prev) => ({ ...prev, phone: val }));
+  const setPreferredLanguage = (val) =>
+    setProfileDraft((prev) => ({ ...prev, preferredLanguage: val }));
+
   const [loc, setLoc] = useState({
     state: userProfile.state || 'Andhra Pradesh',
     district: userProfile.district || 'Guntur',
@@ -41,9 +46,6 @@ export default function ProfilePage() {
   });
 
   useEffect(() => {
-    setName(userProfile.name || '');
-    setPhone(userProfile.phone || '');
-    setPreferredLanguage(userProfile.preferredLanguage || 'en');
     setLoc({
       state: userProfile.state || 'Andhra Pradesh',
       district: userProfile.district || 'Guntur',

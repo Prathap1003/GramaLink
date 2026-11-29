@@ -136,8 +136,9 @@ async function main() {
   // 2. Create demo users
   const buyerUser = await prisma.users.upsert({
     where: { phone: '9876501234' },
-    update: { name: 'Buyer User' },
+    update: { name: 'Buyer User', external_id: 'user_buyer_seed' },
     create: {
+      external_id: 'user_buyer_seed',
       name: 'Buyer User',
       phone: '9876501234',
     },
@@ -145,8 +146,9 @@ async function main() {
 
   const sellerUser = await prisma.users.upsert({
     where: { phone: '9876501235' },
-    update: { name: 'Seller User' },
+    update: { name: 'Seller User', external_id: 'user_seller_seed' },
     create: {
+      external_id: 'user_seller_seed',
       name: 'Seller User',
       phone: '9876501235',
     },
@@ -154,8 +156,9 @@ async function main() {
 
   const driverUser = await prisma.users.upsert({
     where: { phone: '9876501236' },
-    update: { name: 'Driver User' },
+    update: { name: 'Driver User', external_id: 'user_driver_seed' },
     create: {
+      external_id: 'user_driver_seed',
       name: 'Driver User',
       phone: '9876501236',
     },
@@ -181,7 +184,7 @@ async function main() {
   });
 
   // 4. Create buyer address
-  await upsertUserAddress(buyerUser.user_id, {
+  const buyerAddress = await upsertUserAddress(buyerUser.user_id, {
     village: 'Tenali',
     mandal: 'Tenali',
     district: 'Guntur',
@@ -192,7 +195,7 @@ async function main() {
   });
 
   // 5. Create seller address
-  await upsertUserAddress(sellerUser.user_id, {
+  const sellerAddress = await upsertUserAddress(sellerUser.user_id, {
     village: 'Mangalagiri',
     mandal: 'Mangalagiri',
     district: 'Guntur',
@@ -205,7 +208,7 @@ async function main() {
   // 6. Create sample product
   const riceProductId = await upsertProduct({
     product_name: 'Sona Masoori Rice',
-    category: 'Grains',
+    description: 'Aged Grade-A paddy milled rice.',
     price: 56,
     available_quantity: 250,
     village: 'Mangalagiri',
@@ -217,7 +220,11 @@ async function main() {
   await upsertDeliveryRequest({
     buyer_id: buyerUser.user_id,
     product_id: riceProductId,
+    pickup_address_id: sellerAddress.address_id,
+    delivery_address_id: buyerAddress.address_id,
     quantity: 5,
+    unit_price_at_request: 56,
+    status: 'PENDING',
   });
 
   // 8. Create driver's route

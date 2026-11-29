@@ -16,7 +16,14 @@ function errorHandler(err, req, res, next) {
     });
   }
 
-  const statusCode = err.statusCode || 500;
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({
+      success: false,
+      message: 'Uploaded payload exceeds the maximum allowed 8MB limit.',
+    });
+  }
+
+  const statusCode = err.statusCode || err.status || 500;
   res.status(statusCode).json({
     success: false,
     message: err.message || 'Internal server error',

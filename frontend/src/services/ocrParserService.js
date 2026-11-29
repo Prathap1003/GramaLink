@@ -1,5 +1,13 @@
-// Free Browser-Native OCR & Bilingual Telugu-English Shopping List Parser
-// Uses tesseract.js strictly client-side (zero external paid AI or vision APIs).
+// Bilingual Telugu-English Shopping List Parser + Gemini Vision Backend OCR + Tesseract.js Fallback
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+const MAX_IMAGE_FILE_BYTES = 5 * 1024 * 1024;
 
 const TELUGU_ITEM_GLOSSARY = {
   'బియ్యం': 'Rice',
@@ -14,6 +22,7 @@ const TELUGU_ITEM_GLOSSARY = {
   'టీ పొడి': 'Tea Powder',
   'పాలు': 'Milk',
   'టమాటా': 'Tomatoes',
+  'టమాటాలు': 'Tomatoes',
   'ఉల్లిపాయలు': 'Onions',
   'బ్యాటరీ': 'Battery Cells',
   'బల్బ్': 'LED Bulb',
@@ -94,14 +103,14 @@ function normalizeDigits(text) {
   return String(text || '').replace(/[౦-౯]/g, (ch) => TELUGU_DIGITS[ch] || ch);
 }
 
-function normalizeUnit(rawUnit) {
+export function normalizeUnit(rawUnit) {
   if (!rawUnit) return 'unit';
-  const cleaned = rawUnit.toLowerCase().replace(/[.,]/g, '').trim();
+  const cleaned = String(rawUnit).toLowerCase().replace(/[.,]/g, '').trim();
   return UNIT_ALIASES[cleaned] || cleaned;
 }
 
 function translateKnownTeluguItem(name) {
-  let resolved = name.trim();
+  const resolved = String(name || '').trim();
   for (const [te, en] of Object.entries(TELUGU_ITEM_GLOSSARY)) {
     if (resolved === te) {
       return `${en} (${te})`;
@@ -110,14 +119,34 @@ function translateKnownTeluguItem(name) {
   return resolved;
 }
 
+export function validateOcrFile(file) {
+  if (!file) {
+    throw new Error('No file selected.');
+  }
+  const fileName = (file.name || '').toLowerCase();
+  const mime = (file.type || '').toLowerCase();
+
+  const isText = mime.startsWith('text/') || /\.(txt|csv|md)$/i.test(fileName);
+  const isPdf = mime === 'application/pdf' || fileName.endsWith('.pdf');
+  const isAllowedImage =
+    ALLOWED_IMAGE_MIME_TYPES.has(mime) ||
+    (!mime && /\.(jpe?g|png|webp|gif)$/i.test(fileName));
+
+  if (!isText && !isPdf && !isAllowedImage) {
+    throw new Error(
+      'Unsupported file format. Upload a photo (JPG, PNG, WEBP, GIF), PDF, or TXT/CSV list.'
+    );
+  }
+
+  if (isAllowedImage && typeof file.size === 'number' && file.size > MAX_IMAGE_FILE_BYTES) {
+    throw new Error('Image exceeds the 5MB maximum size limit. Please choose a smaller photo.');
+  }
+
+  return { isText, isPdf, isAllowedImage, mime };
+}
+
 /**
  * Pure parser converting raw OCR / text lines into structured shopping list items.
- * Handles formats like:
- *  - "2 kg Toor Dal"
- *  - "Toor Dal - 2 kg"
- *  - "Detergent Powder x 1 pack"
- *  - "1. Sunflower Oil 2 litres"
- *  - "బియ్యం 5 కిలోలు"
  */
 export function parseShoppingListText(rawText) {
   const normalized = normalizeDigits(rawText);
@@ -130,10 +159,9 @@ export function parseShoppingListText(rawText) {
   let seq = 1;
 
   for (const line of rawLines) {
-    // Skip obvious header lines
     if (/^(shopping list|items|list|date|note|total)[:\s]*$/i.test(line)) continue;
 
-    // Pattern A: "<qty> <unit>? <name>" e.g. "2 kg Toor Dal" or "4 LED Bulbs"
+    // Pattern A: "<qty> <unit>? <name>" e.g. "2 kg Toor Dal"
     let match = line.match(
       /^(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|kilos|g|gm|gms|grams|l|ltr|ltrs|litre|litres|liter|liters|ml|pack|packs|pkt|pkts|packet|packets|bag|bags|box|boxes|bottle|bottles|piece|pieces|pcs|pc|nos|dozen|bar|bars|కిలోలు|కిలో|కేజీ|లీటర్లు|లీటర్|ప్యాకెట్లు|ప్యాకెట్)?\s+(.+)$/i
     );
@@ -161,7 +189,6 @@ export function parseShoppingListText(rawText) {
       }
     }
 
-    // Fallback: item name without explicit quantity
     items.push({
       id: `parsed_${seq++}`,
       name: translateKnownTeluguItem(line),
@@ -175,18 +202,17 @@ export function parseShoppingListText(rawText) {
 }
 
 /**
- * Extracts text from uploaded text, CSV, PDF text stream, or image via tesseract.js.
+ * Extracts text from uploaded text, CSV, PDF text stream, or image via Gemini Vision API
+ * with Tesseract.js offline fallback when Gemini Vision is unavailable.
  */
 export async function extractShoppingItemsFromFile(file, onProgress) {
   if (!file) {
     return { sourceType: 'manual', rawText: '', items: [] };
   }
 
-  const fileName = (file.name || '').toLowerCase();
-  const mime = (file.type || '').toLowerCase();
+  const { isText, isPdf, mime } = validateOcrFile(file);
 
-  // Plain text / CSV / Markdown list
-  if (mime.startsWith('text/') || /\.(txt|csv|md)$/i.test(fileName)) {
+  if (isText) {
     if (onProgress) onProgress({ stage: 'reading', progress: 0.6 });
     const rawText = await file.text();
     if (onProgress) onProgress({ stage: 'done', progress: 1 });
@@ -197,8 +223,7 @@ export async function extractShoppingItemsFromFile(file, onProgress) {
     };
   }
 
-  // PDF text-layer extraction (lightweight browser-native without external server)
-  if (mime === 'application/pdf' || fileName.endsWith('.pdf')) {
+  if (isPdf) {
     if (onProgress) onProgress({ stage: 'reading', progress: 0.4 });
     const buffer = await file.arrayBuffer();
     const decoder = new TextDecoder('latin1');
@@ -215,26 +240,71 @@ export async function extractShoppingItemsFromFile(file, onProgress) {
     };
   }
 
-  // Image OCR via tesseract.js (supports English + Telugu if traineddata available, falls back gracefully)
-  if (mime.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(fileName)) {
-    if (onProgress) onProgress({ stage: 'initializing', progress: 0.1 });
-    const Tesseract = await import('tesseract.js');
-    const recognize = Tesseract.recognize || Tesseract.default?.recognize;
-    const result = await recognize(file, 'eng', {
-      logger: (info) => {
-        if (onProgress && typeof info?.progress === 'number') {
-          onProgress({ stage: info.status || 'recognizing', progress: info.progress });
-        }
-      },
+  if (onProgress) onProgress({ stage: 'uploading_gemini', progress: 0.15 });
+  let fallbackReason = '';
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
     });
-    const rawText = result?.data?.text || '';
-    if (onProgress) onProgress({ stage: 'done', progress: 1 });
-    return {
-      sourceType: 'image',
-      rawText,
-      items: parseShoppingListText(rawText),
-    };
+
+    const res = await fetch('/api/shopping/ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: base64, mimeType: mime || 'image/jpeg' }),
+    });
+    const data = await res.json().catch(() => null);
+
+    if (res.status === 400) {
+      throw new Error(data?.message || 'Invalid shopping list image.');
+    }
+
+    if (res.ok && data?.success && Array.isArray(data.items)) {
+      if (onProgress) onProgress({ stage: 'done', progress: 1 });
+      let seq = 1;
+      const items = data.items.map((it) => ({
+        id: `ocr_${seq++}`,
+        name: it.name || 'Item',
+        quantity: Number(it.quantity) || 1,
+        unit: normalizeUnit(it.unit || 'unit'),
+        note: it.note || '',
+      }));
+      return {
+        sourceType: 'image_gemini',
+        unclear: Boolean(data.unclear || items.length === 0),
+        rawText: items.map((i) => `${i.name} - ${i.quantity} ${i.unit}`).join('\n'),
+        items,
+      };
+    }
+
+    fallbackReason = data?.message || `Gemini Vision returned HTTP ${res.status}`;
+  } catch (err) {
+    if (err.message && /invalid|unsupported|maximum|exceeds/i.test(err.message)) {
+      throw err;
+    }
+    fallbackReason = err.message || 'Gemini Vision unavailable';
   }
 
-  throw new Error('Unsupported file format. Upload a photo (JPG/PNG), PDF, or TXT list.');
+  if (onProgress) onProgress({ stage: 'initializing_tesseract', progress: 0.3 });
+  const Tesseract = await import('tesseract.js');
+  const recognize = Tesseract.recognize || Tesseract.default?.recognize;
+  const result = await recognize(file, 'eng', {
+    logger: (info) => {
+      if (onProgress && typeof info?.progress === 'number') {
+        onProgress({ stage: info.status || 'recognizing', progress: info.progress });
+      }
+    },
+  });
+  const rawText = result?.data?.text || '';
+  if (onProgress) onProgress({ stage: 'done', progress: 1 });
+  const items = parseShoppingListText(rawText);
+  return {
+    sourceType: 'image_tesseract_fallback',
+    fallbackReason,
+    unclear: items.length === 0,
+    rawText,
+    items,
+  };
 }

@@ -1,7 +1,7 @@
 import { FileText, Plus, ShoppingBag, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
+import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
-import VoiceAssistantBar from '../components/VoiceAssistantBar';
 import { useApp } from '../context/AppContext';
 import {
   extractShoppingItemsFromFile,
@@ -15,6 +15,10 @@ export default function ShoppingAssistancePage() {
     shoppingTab,
     setShoppingTab,
     shoppingRequests,
+    shoppingDraftItems: items,
+    setShoppingDraftItems: setItems,
+    shoppingFormDraft,
+    setShoppingFormDraft,
     submitShoppingRequest,
     logShoppingItems,
     respondShoppingApproval,
@@ -22,23 +26,26 @@ export default function ShoppingAssistancePage() {
     claimDriverRequest,
   } = useApp();
 
-  // Customer OCR & Editable List State
-  const [rawListText, setRawListText] = useState(
-    'Toor Dal - 2 kg\nSunflower Cooking Oil - 2 litre\nLED Bulb 9W - 4 piece'
-  );
+  // Customer OCR & Editable List State synchronized with AppContext
+  const {
+    rawListText,
+    title,
+    shoppingLocation,
+    deliveryLocation,
+    budgetCeiling,
+    instructions,
+    allowSubstitutions,
+    showConfirmModal,
+  } = shoppingFormDraft;
+  const setDraftField = (key, val) =>
+    setShoppingFormDraft((prev) => ({ ...prev, [key]: val }));
+  const setRawListText = (val) => setDraftField('rawListText', val);
+  const setShowConfirmModal = (val) => setDraftField('showConfirmModal', val);
+
   const [sourceType, setSourceType] = useState('text');
+  const [ocrNotice, setOcrNotice] = useState('');
   const [ocrProgress, setOcrProgress] = useState(null);
   const [ocrError, setOcrError] = useState('');
-
-  const [title, setTitle] = useState('Household & Daily Store Errand');
-  const [shoppingLocation, setShoppingLocation] = useState('Mangalagiri Main Market');
-  const [deliveryLocation, setDeliveryLocation] = useState('Tenali, Guntur');
-  const [budgetCeiling, setBudgetCeiling] = useState('1800');
-  const [instructions, setInstructions] = useState('');
-  const [allowSubstitutions, setAllowSubstitutions] = useState(true);
-  const [items, setItems] = useState(() =>
-    parseShoppingListText('Toor Dal - 2 kg\nSunflower Cooking Oil - 2 litre\nLED Bulb 9W - 4 piece')
-  );
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -55,16 +62,28 @@ export default function ShoppingAssistancePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setOcrError('');
+    setOcrNotice('');
     setOcrProgress({ stage: 'starting', progress: 0.05 });
     try {
       const result = await extractShoppingItemsFromFile(file, (p) => setOcrProgress(p));
       setSourceType(result.sourceType);
       setRawListText(result.rawText);
+      if (result.sourceType === 'image_gemini') {
+        setOcrNotice(
+          result.unclear
+            ? 'Image handwriting was unclear — please review and add items manually below.'
+            : `Extracted ${result.items.length} item(s) via Gemini Vision OCR. Review and confirm before submitting.`
+        );
+      } else if (result.sourceType === 'image_tesseract_fallback') {
+        setOcrNotice(
+          `Used offline Tesseract OCR fallback (${result.fallbackReason || 'Gemini unavailable'}). Please verify item spelling and quantities below.`
+        );
+      }
       if (result.items.length > 0) {
         setItems(result.items);
       } else {
         setOcrError(
-          'No structured lines were detected in the file. You can type or add item rows manually below.'
+          'No clear items were detected in the uploaded image. Please add or edit item rows manually below.'
         );
       }
     } catch (err) {
@@ -76,6 +95,7 @@ export default function ShoppingAssistancePage() {
 
   const handleParseText = () => {
     setOcrError('');
+    setOcrNotice('');
     const parsed = parseShoppingListText(rawListText);
     if (parsed.length === 0) {
       setOcrError('Please enter at least one item line (e.g., "Rice 5 kg").');
@@ -91,12 +111,23 @@ export default function ShoppingAssistancePage() {
     );
   };
 
-  const handleCreateShopping = async (e) => {
+  const handleOpenConfirmation = (e) => {
     e.preventDefault();
     setSubmitError('');
     const validItems = items.filter((it) => it.name.trim() && Number(it.quantity) > 0);
     if (validItems.length === 0) {
       setSubmitError('Add at least one valid item with a name and positive quantity.');
+      return;
+    }
+    setShowConfirmModal(true);
+  };
+
+  const handleConfirmedCreateShopping = async () => {
+    setSubmitError('');
+    const validItems = items.filter((it) => it.name.trim() && Number(it.quantity) > 0);
+    if (validItems.length === 0) {
+      setSubmitError('Add at least one valid item with a name and positive quantity.');
+      setShowConfirmModal(false);
       return;
     }
     setSubmitting(true);
@@ -116,7 +147,8 @@ export default function ShoppingAssistancePage() {
           note: it.note || '',
         })),
       });
-      setInstructions('');
+      setDraftField('instructions', '');
+      setShowConfirmModal(false);
     } catch (err) {
       setSubmitError(err.message || 'Could not submit shopping request.');
     } finally {
@@ -167,14 +199,6 @@ export default function ShoppingAssistancePage() {
           </button>
         </div>
       </div>
-
-      <VoiceAssistantBar
-        examples={[
-          'I need someone to buy these items',
-          'Show drivers travelling to Tenali',
-          'Open marketplace',
-        ]}
-      />
 
       <div className="info-banner">
         Independent Personal Shopping Service: Drivers purchase your complete list from local stores in{' '}
@@ -237,10 +261,11 @@ export default function ShoppingAssistancePage() {
                 </div>
               </div>
 
+              {ocrNotice && <div className="info-banner" style={{ marginBottom: 0 }}>{ocrNotice}</div>}
               {ocrError && <p className="error-text">{ocrError}</p>}
 
               <form
-                onSubmit={handleCreateShopping}
+                onSubmit={handleOpenConfirmation}
                 style={{ display: 'flex', flexDirection: 'column', gap: '14px', paddingTop: '10px', borderTop: '1px solid var(--border-hairline)' }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -335,7 +360,7 @@ export default function ShoppingAssistancePage() {
                     required
                     className="input"
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => setDraftField('title', e.target.value)}
                   />
                 </div>
 
@@ -350,7 +375,7 @@ export default function ShoppingAssistancePage() {
                       required
                       className="input"
                       value={shoppingLocation}
-                      onChange={(e) => setShoppingLocation(e.target.value)}
+                      onChange={(e) => setDraftField('shoppingLocation', e.target.value)}
                     />
                   </div>
                   <div className="field-group">
@@ -363,7 +388,7 @@ export default function ShoppingAssistancePage() {
                       required
                       className="input"
                       value={deliveryLocation}
-                      onChange={(e) => setDeliveryLocation(e.target.value)}
+                      onChange={(e) => setDraftField('deliveryLocation', e.target.value)}
                     />
                   </div>
                 </div>
@@ -379,7 +404,7 @@ export default function ShoppingAssistancePage() {
                       min="0"
                       className="input font-mono"
                       value={budgetCeiling}
-                      onChange={(e) => setBudgetCeiling(e.target.value)}
+                      onChange={(e) => setDraftField('budgetCeiling', e.target.value)}
                     />
                   </div>
                   <div className="field-group">
@@ -391,7 +416,7 @@ export default function ShoppingAssistancePage() {
                       type="text"
                       className="input"
                       value={instructions}
-                      onChange={(e) => setInstructions(e.target.value)}
+                      onChange={(e) => setDraftField('instructions', e.target.value)}
                       placeholder="Call if brand differs"
                     />
                   </div>
@@ -401,7 +426,7 @@ export default function ShoppingAssistancePage() {
                   <input
                     type="checkbox"
                     checked={allowSubstitutions}
-                    onChange={(e) => setAllowSubstitutions(e.target.checked)}
+                    onChange={(e) => setDraftField('allowSubstitutions', e.target.checked)}
                   />
                   <span>{t.shopping.allowSubLabel}</span>
                 </label>
@@ -694,6 +719,53 @@ export default function ShoppingAssistancePage() {
           </section>
         </div>
       )}
+
+      <Modal
+        open={showConfirmModal}
+        title="Confirm Shopping List Submission"
+        onClose={() => setShowConfirmModal(false)}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="meta-line">
+            <strong>{title}</strong>
+            <span className="meta-sep">·</span>
+            <span>{shoppingLocation} → {deliveryLocation}</span>
+            {Number(budgetCeiling) > 0 && (
+              <>
+                <span className="meta-sep">·</span>
+                <span className="font-mono">Cap: ₹{budgetCeiling}</span>
+              </>
+            )}
+          </div>
+          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+            {items
+              .filter((it) => it.name.trim() && Number(it.quantity) > 0)
+              .map((it, idx) => (
+                <li key={it.id || idx}>
+                  <strong>{it.name}</strong> — <span className="font-mono">{it.quantity} {it.unit}</span>
+                </li>
+              ))}
+          </ul>
+          {submitError && <p className="error-text">{submitError}</p>}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowConfirmModal(false)}
+            >
+              Edit Items
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={submitting}
+              onClick={handleConfirmedCreateShopping}
+            >
+              {submitting ? 'Submitting…' : 'Confirm & Submit'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

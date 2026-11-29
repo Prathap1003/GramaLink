@@ -124,7 +124,7 @@ a {
 
 .page-shell {
   padding-top: 24px;
-  padding-bottom: 64px;
+  padding-bottom: 96px;
   min-height: calc(100vh - var(--nav-height));
 }
 
@@ -134,7 +134,7 @@ a {
   }
   .page-shell {
     padding-top: 16px;
-    padding-bottom: calc(var(--bottom-nav-height) + 28px);
+    padding-bottom: calc(var(--bottom-nav-height) + 84px);
   }
 }
 

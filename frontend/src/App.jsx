@@ -1,4 +1,5 @@
 import ErrorBoundary from './components/ErrorBoundary';
+import GlobalVoiceAssistant from './components/GlobalVoiceAssistant';
 import Navbar from './components/Navbar';
 import { AppProvider, useApp } from './context/AppContext';
 import ActivityPage from './pages/ActivityPage';
@@ -37,6 +38,7 @@ function GramaLinkShell() {
     <>
       <Navbar />
       <main className="container page-shell">{renderPage()}</main>
+      <GlobalVoiceAssistant />
       {toast && (
         <div
           className={`toast-banner ${toast.type === 'error' ? 'error' : ''}`}

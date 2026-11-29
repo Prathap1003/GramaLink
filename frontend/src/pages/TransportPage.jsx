@@ -1,7 +1,6 @@
 import { Package, Send } from 'lucide-react';
 import { useState } from 'react';
 import StatusBadge from '../components/StatusBadge';
-import VoiceAssistantBar from '../components/VoiceAssistantBar';
 import { useApp } from '../context/AppContext';
 
 export default function TransportPage() {
@@ -9,19 +8,28 @@ export default function TransportPage() {
     t,
     actorId,
     parcelRequests,
+    parcelDraft,
+    setParcelDraft,
     submitParcelRequest,
     changeParcelStatus,
   } = useApp();
 
-  const [parcelName, setParcelName] = useState('');
-  const [description, setDescription] = useState('');
-  const [size, setSize] = useState('MEDIUM');
-  const [weightKg, setWeightKg] = useState('3.5');
-  const [handlingNotes, setHandlingNotes] = useState('');
-  const [pickupLocation, setPickupLocation] = useState('Mangalagiri, Guntur');
-  const [destinationLocation, setDestinationLocation] = useState('Tenali, Guntur');
-  const [receiverName, setReceiverName] = useState('');
-  const [receiverPhone, setReceiverPhone] = useState('');
+  const {
+    parcelName,
+    description,
+    size,
+    weightKg,
+    handlingNotes,
+    pickupLocation,
+    destinationLocation,
+    receiverName,
+    receiverPhone,
+  } = parcelDraft;
+
+  const updateField = (key, val) => {
+    setParcelDraft((prev) => ({ ...prev, [key]: val }));
+  };
+
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -48,11 +56,14 @@ export default function TransportPage() {
         receiverName: receiverName.trim(),
         receiverPhone: receiverPhone.trim(),
       });
-      setParcelName('');
-      setDescription('');
-      setHandlingNotes('');
-      setReceiverName('');
-      setReceiverPhone('');
+      setParcelDraft((prev) => ({
+        ...prev,
+        parcelName: '',
+        description: '',
+        handlingNotes: '',
+        receiverName: '',
+        receiverPhone: '',
+      }));
     } catch (err) {
       setFormError(err.message || 'Unable to submit parcel request.');
     } finally {
@@ -68,14 +79,6 @@ export default function TransportPage() {
           <p className="page-subtitle">{t.transport.subtitle}</p>
         </div>
       </div>
-
-      <VoiceAssistantBar
-        examples={[
-          'Show drivers travelling to Tenali',
-          'Open marketplace',
-          'My active requests',
-        ]}
-      />
 
       <div className="info-banner">
         Direct Point-to-Point Parcel Dispatch: No buyer order, seller listing, or shopping list needed. Local drivers along your corridor pick up and deliver directly to your receiver.
@@ -102,7 +105,7 @@ export default function TransportPage() {
                 required
                 className="input"
                 value={parcelName}
-                onChange={(e) => setParcelName(e.target.value)}
+                onChange={(e) => updateField('parcelName', e.target.value)}
                 placeholder="e.g. Tractor Hydraulic Hose Kit"
               />
             </div>
@@ -115,7 +118,7 @@ export default function TransportPage() {
                 id="pcl-desc"
                 className="textarea"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => updateField('description', e.target.value)}
                 placeholder="Brief details of contents inside the parcel"
               />
             </div>
@@ -129,7 +132,7 @@ export default function TransportPage() {
                   id="pcl-size"
                   className="select"
                   value={size}
-                  onChange={(e) => setSize(e.target.value)}
+                  onChange={(e) => updateField('size', e.target.value)}
                 >
                   <option value="SMALL">Small (Envelope / Box)</option>
                   <option value="MEDIUM">Medium (Carton / Bag)</option>
@@ -149,7 +152,7 @@ export default function TransportPage() {
                   required
                   className="input font-mono"
                   value={weightKg}
-                  onChange={(e) => setWeightKg(e.target.value)}
+                  onChange={(e) => updateField('weightKg', e.target.value)}
                 />
               </div>
             </div>
@@ -165,7 +168,7 @@ export default function TransportPage() {
                   required
                   className="input"
                   value={pickupLocation}
-                  onChange={(e) => setPickupLocation(e.target.value)}
+                  onChange={(e) => updateField('pickupLocation', e.target.value)}
                 />
               </div>
               <div className="field-group">
@@ -178,7 +181,7 @@ export default function TransportPage() {
                   required
                   className="input"
                   value={destinationLocation}
-                  onChange={(e) => setDestinationLocation(e.target.value)}
+                  onChange={(e) => updateField('destinationLocation', e.target.value)}
                 />
               </div>
             </div>
@@ -194,7 +197,7 @@ export default function TransportPage() {
                   required
                   className="input"
                   value={receiverName}
-                  onChange={(e) => setReceiverName(e.target.value)}
+                  onChange={(e) => updateField('receiverName', e.target.value)}
                   placeholder="Receiver full name"
                 />
               </div>
@@ -208,7 +211,7 @@ export default function TransportPage() {
                   required
                   className="input font-mono"
                   value={receiverPhone}
-                  onChange={(e) => setReceiverPhone(e.target.value)}
+                  onChange={(e) => updateField('receiverPhone', e.target.value)}
                   placeholder="9848011223"
                 />
               </div>
@@ -223,7 +226,7 @@ export default function TransportPage() {
                 type="text"
                 className="input"
                 value={handlingNotes}
-                onChange={(e) => setHandlingNotes(e.target.value)}
+                onChange={(e) => updateField('handlingNotes', e.target.value)}
                 placeholder="Fragile, keep upright, keep dry..."
               />
             </div>

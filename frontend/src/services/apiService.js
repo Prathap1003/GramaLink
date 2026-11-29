@@ -27,6 +27,7 @@ async function fetchApi(path, options = {}) {
     const message = data?.message || `Request failed (${response.status})`;
     const error = new Error(message);
     error.status = response.status;
+    error.code = data?.code || '';
     throw error;
   }
   return data;
@@ -139,3 +140,10 @@ export const rejectDriverRequest = (serviceType, referenceId) =>
 // 6. Activity
 export const fetchActivitySummary = () => fetchApi('/activity');
 export const checkHealth = () => fetchApi('/health');
+
+// 7. Global AI Voice Interpreter
+export const interpretVoiceIntent = (payload) =>
+  fetchApi('/voice/intent', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });

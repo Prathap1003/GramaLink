@@ -4,7 +4,6 @@ import LocationPicker from '../components/LocationPicker';
 import Modal from '../components/Modal';
 import ProductCard from '../components/ProductCard';
 import StatusBadge from '../components/StatusBadge';
-import VoiceAssistantBar from '../components/VoiceAssistantBar';
 import { useApp } from '../context/AppContext';
 import { locationToFullLabel } from '../services/locationService';
 import {
@@ -29,42 +28,53 @@ export default function MarketplacePage() {
     setBuyerCategory,
     sellerDraftName,
     setSellerDraftName,
+    sellerDraft,
+    setSellerDraft,
+    showLocationModal,
+    setShowLocationModal,
+    sellerModalProduct,
+    setSellerModalProduct,
+    purchaseModalProduct,
+    setPurchaseModalProduct,
+    marketplaceOrderDraft,
+    setMarketplaceOrderDraft,
     placeMarketplaceOrder,
     publishProduct,
     editProduct,
     changeMarketplaceOrderStatus,
   } = useApp();
 
-  // Buyer modals
-  const [showLocationModal, setShowLocationModal] = useState(false);
+  // Buyer modals local error/loading
   const [pendingLoc, setPendingLoc] = useState(buyerLocation);
-  const [sellerModalProduct, setSellerModalProduct] = useState(null);
-  const [purchaseModalProduct, setPurchaseModalProduct] = useState(null);
-  const [orderQty, setOrderQty] = useState(1);
-  const [orderDrop, setOrderDrop] = useState(
-    locationToFullLabel(buyerLocation) || 'Tenali, Guntur'
-  );
-  const [orderNotes, setOrderNotes] = useState('');
-  const [needsDriver, setNeedsDriver] = useState(true);
+  const orderQty = marketplaceOrderDraft.quantity;
+  const orderDrop = marketplaceOrderDraft.dropLocation;
+  const orderNotes = marketplaceOrderDraft.notes;
+  const needsDriver = marketplaceOrderDraft.needsDriver;
+  const setOrderField = (key, val) =>
+    setMarketplaceOrderDraft((prev) => ({ ...prev, [key]: val }));
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState('');
 
-  // Seller Studio form
-  const [title, setTitle] = useState(sellerDraftName || '');
-  const [titleTelugu, setTitleTelugu] = useState('');
-  const [businessName, setBusinessName] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Farm Equipment');
-  const [price, setPrice] = useState('');
-  const [unit, setUnit] = useState('piece');
-  const [quantity, setQuantity] = useState('');
+  // Seller Studio form bound to AppContext sellerDraft
+  const {
+    title,
+    titleTelugu,
+    businessName,
+    description,
+    category,
+    price,
+    unit,
+    quantity,
+    imageUrl,
+  } = sellerDraft;
+  const setSellerField = (key, val) =>
+    setSellerDraft((prev) => ({ ...prev, [key]: val }));
   const [sellerLoc, setSellerLoc] = useState({
     state: userProfile.state || 'Andhra Pradesh',
     district: userProfile.district || 'Guntur',
     mandal: userProfile.mandal || 'Tenali',
     village: userProfile.village || 'Tenali',
   });
-  const [imageUrl, setImageUrl] = useState('');
   const [locError, setLocError] = useState(false);
   const [formError, setFormError] = useState('');
   const [publishing, setPublishing] = useState(false);
@@ -92,7 +102,7 @@ export default function MarketplacePage() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') setImageUrl(reader.result);
+      if (typeof reader.result === 'string') setSellerField('imageUrl', reader.result);
     };
     reader.readAsDataURL(file);
   };
@@ -128,12 +138,15 @@ export default function MarketplacePage() {
         district: sellerLoc.district,
         state: sellerLoc.state,
       });
-      setTitle('');
-      setTitleTelugu('');
-      setDescription('');
-      setPrice('');
-      setQuantity('');
-      setImageUrl('');
+      setSellerDraft((prev) => ({
+        ...prev,
+        title: '',
+        titleTelugu: '',
+        description: '',
+        price: '',
+        quantity: '',
+        imageUrl: '',
+      }));
       setSellerDraftName('');
     } catch (err) {
       setFormError(err.message || 'Unable to publish listing.');
@@ -151,13 +164,12 @@ export default function MarketplacePage() {
       await placeMarketplaceOrder({
         productId: purchaseModalProduct.id,
         quantity: Number(orderQty),
-        dropLocation: orderDrop.trim(),
-        notes: orderNotes.trim(),
+        dropLocation: String(orderDrop).trim(),
+        notes: String(orderNotes).trim(),
         needsDriver,
       });
       setPurchaseModalProduct(null);
-      setOrderNotes('');
-      setOrderQty(1);
+      setMarketplaceOrderDraft((prev) => ({ ...prev, notes: '', quantity: 1 }));
     } catch (err) {
       setOrderError(err.message || 'Could not submit purchase request.');
     } finally {
@@ -195,15 +207,6 @@ export default function MarketplacePage() {
         </div>
       </div>
 
-      <VoiceAssistantBar
-        examples={[
-          'Sona Masoori Rice',
-          'Drip irrigation pipe',
-          'I want to sell my products',
-          'Add 16mm Water Pump',
-        ]}
-      />
-
       {marketplaceTab === 'buyer' ? (
         <div>
           {/* Buyer Location & Search Bar */}
@@ -225,6 +228,7 @@ export default function MarketplacePage() {
                   style={{ position: 'absolute', left: '12px', top: '13px', pointerEvents: 'none' }}
                 />
                 <input
+                  id="marketplace-search"
                   type="search"
                   className="input"
                   style={{ paddingLeft: '36px' }}
@@ -285,9 +289,13 @@ export default function MarketplacePage() {
                   onViewSeller={(p) => setSellerModalProduct(p)}
                   onRequestPurchase={(p) => {
                     setPurchaseModalProduct(p);
-                    setOrderQty(1);
                     setOrderError('');
-                    setOrderDrop(locationToFullLabel(buyerLocation) || 'Tenali, Guntur');
+                    setMarketplaceOrderDraft({
+                      quantity: 1,
+                      dropLocation: locationToFullLabel(buyerLocation) || 'Tenali, Guntur',
+                      notes: '',
+                      needsDriver: true,
+                    });
                   }}
                 />
               ))}
@@ -364,7 +372,7 @@ export default function MarketplacePage() {
                   required
                   value={effectiveTitle}
                   onChange={(e) => {
-                    setTitle(e.target.value);
+                    setSellerField('title', e.target.value);
                     if (sellerDraftName) setSellerDraftName('');
                   }}
                   placeholder="e.g. Submersible Pump Starter Panel 3HP"
@@ -381,7 +389,7 @@ export default function MarketplacePage() {
                     type="text"
                     className="input"
                     value={titleTelugu}
-                    onChange={(e) => setTitleTelugu(e.target.value)}
+                    onChange={(e) => setSellerField('titleTelugu', e.target.value)}
                     placeholder="తెలుగు పేరు (ఐచ్ఛికం)"
                   />
                 </div>
@@ -394,7 +402,7 @@ export default function MarketplacePage() {
                     type="text"
                     className="input"
                     value={businessName}
-                    onChange={(e) => setBusinessName(e.target.value)}
+                    onChange={(e) => setSellerField('businessName', e.target.value)}
                     placeholder={`${userProfile.name} Traders`}
                   />
                 </div>
@@ -408,7 +416,7 @@ export default function MarketplacePage() {
                   id="sell-category"
                   className="select"
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onChange={(e) => setSellerField('category', e.target.value)}
                 >
                   {MARKETPLACE_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
                     <option key={cat} value={cat}>
@@ -430,7 +438,7 @@ export default function MarketplacePage() {
                     required
                     className="input font-mono"
                     value={price}
-                    onChange={(e) => setPrice(e.target.value)}
+                    onChange={(e) => setSellerField('price', e.target.value)}
                     placeholder="1250"
                   />
                 </div>
@@ -445,7 +453,7 @@ export default function MarketplacePage() {
                     required
                     className="input font-mono"
                     value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
+                    onChange={(e) => setSellerField('quantity', e.target.value)}
                     placeholder="10"
                   />
                 </div>
@@ -461,7 +469,7 @@ export default function MarketplacePage() {
                   required
                   className="input"
                   value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
+                  onChange={(e) => setSellerField('unit', e.target.value)}
                   placeholder="piece / bag (50kg) / roll"
                 />
               </div>
@@ -474,7 +482,7 @@ export default function MarketplacePage() {
                   id="sell-desc"
                   className="textarea"
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => setSellerField('description', e.target.value)}
                   placeholder="Condition, bulk lot availability, warranty, or dimensions"
                 />
               </div>
@@ -831,7 +839,7 @@ export default function MarketplacePage() {
                 required
                 className="input font-mono"
                 value={orderQty}
-                onChange={(e) => setOrderQty(e.target.value)}
+                onChange={(e) => setOrderField('quantity', e.target.value)}
               />
             </div>
 
@@ -845,7 +853,7 @@ export default function MarketplacePage() {
                 required
                 className="input"
                 value={orderDrop}
-                onChange={(e) => setOrderDrop(e.target.value)}
+                onChange={(e) => setOrderField('dropLocation', e.target.value)}
               />
             </div>
 
@@ -857,7 +865,7 @@ export default function MarketplacePage() {
                 id="ord-notes"
                 className="textarea"
                 value={orderNotes}
-                onChange={(e) => setOrderNotes(e.target.value)}
+                onChange={(e) => setOrderField('notes', e.target.value)}
                 placeholder="Landmark or unloading instructions"
               />
             </div>
@@ -866,7 +874,7 @@ export default function MarketplacePage() {
               <input
                 type="checkbox"
                 checked={needsDriver}
-                onChange={(e) => setNeedsDriver(e.target.checked)}
+                onChange={(e) => setOrderField('needsDriver', e.target.checked)}
               />
               <span>{t.marketplace.needsDriverLabel}</span>
             </label>

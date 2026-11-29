@@ -5,7 +5,6 @@ import marketplaceImg from '../assets/images/marketplace_general_goods.jpg';
 import shoppingImg from '../assets/images/shopping_assistance_errand.jpg';
 import transportImg from '../assets/images/transport_parcel_handoff.jpg';
 import ProductCard from '../components/ProductCard';
-import VoiceAssistantBar from '../components/VoiceAssistantBar';
 import { useApp } from '../context/AppContext';
 import { locationToFullLabel } from '../services/locationService';
 import { discoverProductsByLocation } from '../services/productDiscoveryService';
@@ -52,9 +51,6 @@ export default function HomePage() {
           {t.location.changeBuyerLocation}
         </button>
       </div>
-
-      {/* Global Bilingual Voice Assistant */}
-      <VoiceAssistantBar />
 
       {/* 2-Column Hero Split */}
       <section className="hero-split" aria-label="GramaLink Platform Overview">

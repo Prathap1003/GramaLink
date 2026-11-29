@@ -1,7 +1,6 @@
 import { Check, MapPin, Navigation, Truck, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import StatusBadge from '../components/StatusBadge';
-import VoiceAssistantBar from '../components/VoiceAssistantBar';
 import { useApp } from '../context/AppContext';
 
 const SERVICE_FILTER_OPTIONS = [
@@ -15,6 +14,8 @@ export default function DriverPage() {
   const {
     t,
     driverRouteFilter,
+    driverVehicleDraft,
+    setDriverVehicleDraft,
     driverRoutes,
     driverDiscoverList,
     driverAssignments,
@@ -30,9 +31,17 @@ export default function DriverPage() {
 
   const [originInput, setOriginInput] = useState(driverRouteFilter.origin || 'Mangalagiri');
   const [destInput, setDestInput] = useState(driverRouteFilter.destination || 'Tenali');
-  const [vehicleType, setVehicleType] = useState('Cargo Auto (Up to 500 kg)');
   const [serviceFilter, setServiceFilter] = useState(driverRouteFilter.serviceType || 'ALL');
   const [includeAll, setIncludeAll] = useState(Boolean(driverRouteFilter.includeAll));
+  const vehicleType = driverVehicleDraft;
+  const setVehicleType = setDriverVehicleDraft;
+
+  useEffect(() => {
+    setOriginInput(driverRouteFilter.origin || '');
+    setDestInput(driverRouteFilter.destination || '');
+    setServiceFilter(driverRouteFilter.serviceType || 'ALL');
+    setIncludeAll(Boolean(driverRouteFilter.includeAll));
+  }, [driverRouteFilter]);
 
   const handleApplyRoute = async (e) => {
     e.preventDefault();
@@ -97,14 +106,6 @@ export default function DriverPage() {
           <p className="page-subtitle">{t.driver.subtitle}</p>
         </div>
       </div>
-
-      <VoiceAssistantBar
-        examples={[
-          'My route is Mangalagiri to Tenali',
-          'Show drivers travelling to Tenali',
-          'Open marketplace',
-        ]}
-      />
 
       <div className="info-banner">
         Voluntary Corridor Matching: No background GPS tracking. Enter only the origin and destination route you plan to travel today.

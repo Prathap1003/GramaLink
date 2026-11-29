@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
   acceptDriverRequest as apiAcceptDriverRequest,
@@ -38,8 +38,13 @@ import {
   signOutFirebase,
   testConnection,
 } from '../services/firebaseClient';
-import { DEFAULT_BUYER_LOCATION } from '../services/locationService';
+import {
+  interpretVoiceIntent as apiInterpretVoiceIntent,
+} from '../services/apiService';
+import { DEFAULT_BUYER_LOCATION, locationToFullLabel } from '../services/locationService';
+import { parseShoppingListText } from '../services/ocrParserService';
 import { translations } from '../services/translations';
+import { FIELD_CONTEXT_MAP, speakText } from '../services/voiceService';
 
 const AppContext = createContext(null);
 
@@ -95,10 +100,123 @@ export function AppProvider({ children }) {
     includeAll: false,
   });
 
+  const [shoppingDraftItems, setShoppingDraftItems] = useState(() =>
+    parseShoppingListText('Toor Dal - 2 kg\nSunflower Cooking Oil - 2 litre\nLED Bulb 9W - 4 piece')
+  );
+
+  // Controlled shared drafts for voice + manual UI synchronization
+  const [parcelDraft, setParcelDraft] = useState({
+    parcelName: '',
+    description: '',
+    size: 'MEDIUM',
+    weightKg: '3.5',
+    handlingNotes: '',
+    pickupLocation: 'Mangalagiri, Guntur',
+    destinationLocation: 'Tenali, Guntur',
+    receiverName: '',
+    receiverPhone: '',
+  });
+
+  const [sellerDraft, setSellerDraft] = useState({
+    title: '',
+    titleTelugu: '',
+    businessName: '',
+    description: '',
+    category: 'Farm Equipment',
+    price: '',
+    unit: 'piece',
+    quantity: '',
+    imageUrl: '',
+  });
+
+  const [showLocationModal, setShowLocationModal] = useState(false);
+  const [sellerModalProduct, setSellerModalProduct] = useState(null);
+  const [purchaseModalProduct, setPurchaseModalProduct] = useState(null);
+  const [marketplaceOrderDraft, setMarketplaceOrderDraft] = useState({
+    quantity: 1,
+    dropLocation: 'Tenali, Guntur',
+    notes: '',
+    needsDriver: true,
+  });
+
+  const [shoppingFormDraft, setShoppingFormDraft] = useState({
+    rawListText: 'Toor Dal - 2 kg\nSunflower Cooking Oil - 2 litre\nLED Bulb 9W - 4 piece',
+    title: 'Household & Daily Store Errand',
+    shoppingLocation: 'Mangalagiri Main Market',
+    deliveryLocation: 'Tenali, Guntur',
+    budgetCeiling: '1800',
+    instructions: '',
+    allowSubstitutions: true,
+    showConfirmModal: false,
+  });
+
+  const [driverVehicleDraft, setDriverVehicleDraft] = useState('Cargo Auto (Up to 500 kg)');
+  const [activityTab, setActivityTab] = useState('all');
+  const [profileDraft, setProfileDraft] = useState({
+    name: 'Suresh Babu',
+    phone: '9876543212',
+    preferredLanguage: 'en',
+  });
+
+  const [lastFocusedField, setLastFocusedField] = useState(null);
+  const [activeWorkflow, setActiveWorkflow] = useState('');
+  const [voiceConversation, setVoiceConversation] = useState([]);
+
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
+  const [voiceFeedback, setVoiceFeedback] = useState({
+    transcript: '',
+    message: '',
+    error: '',
+  });
+  const lastVoiceNavRef = useRef({ key: '', at: 0 });
 
   const t = translations[language] || translations.en;
+
+  // Track last focused input/select/textarea inside <main> (preserved when user clicks the floating mic)
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const handleFocusIn = (e) => {
+      const target = e.target;
+      if (!target || !(target instanceof HTMLElement)) return;
+      if (target.closest('[data-voice-assistant-root]')) return;
+      if (!target.closest('main')) return;
+      const tag = target.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+      if (target.type === 'file' || target.type === 'checkbox') return;
+
+      const mapped = target.id ? FIELD_CONTEXT_MAP[target.id] : null;
+      const ariaLabel = target.getAttribute('aria-label') || '';
+      const labelEl = target.id ? document.querySelector(`label[for="${target.id}"]`) : null;
+      const labelText = mapped?.label || labelEl?.textContent?.trim() || ariaLabel || target.id || 'Input';
+
+      if (mapped) {
+        setLastFocusedField({
+          id: target.id,
+          form: mapped.form,
+          fieldKey: mapped.fieldKey,
+          label: labelText,
+          type: target.type || tag.toLowerCase(),
+        });
+      }
+    };
+    document.addEventListener('focusin', handleFocusIn);
+    return () => document.removeEventListener('focusin', handleFocusIn);
+  }, []);
+
+  useEffect(() => {
+    setProfileDraft({
+      name: userProfile.name || '',
+      phone: userProfile.phone || '',
+      preferredLanguage: userProfile.preferredLanguage || 'en',
+    });
+  }, [userProfile]);
+
+  useEffect(() => {
+    if (sellerDraftName && sellerDraft.title !== sellerDraftName) {
+      setSellerDraft((prev) => ({ ...prev, title: sellerDraftName }));
+    }
+  }, [sellerDraftName, sellerDraft.title]);
 
   const showToast = useCallback((message, type = 'success') => {
     const id = Date.now();
@@ -226,6 +344,9 @@ export function AppProvider({ children }) {
   }, [actorId]);
 
   const navigateTo = useCallback((page, options = {}) => {
+    setPurchaseModalProduct(null);
+    setSellerModalProduct(null);
+    setShowLocationModal(false);
     if (options.marketplaceTab) setMarketplaceTab(options.marketplaceTab);
     if (options.shoppingTab) setShoppingTab(options.shoppingTab);
     setActivePage(page);
@@ -236,6 +357,9 @@ export function AppProvider({ children }) {
   }, []);
 
   const goBack = useCallback(() => {
+    setPurchaseModalProduct(null);
+    setSellerModalProduct(null);
+    setShowLocationModal(false);
     setNavHistory((prev) => {
       if (prev.length <= 1) {
         setActivePage('home');
@@ -419,19 +543,533 @@ export function AppProvider({ children }) {
     showToast(`Skipped ${referenceId}`);
   };
 
-  // Voice Intent Executor
+  // Build live UI Context snapshot for local & Gemini voice interpretation
+  const buildUiContextSnapshot = useCallback(() => {
+    const activeTab =
+      activePage === 'marketplace'
+        ? marketplaceTab
+        : activePage === 'shopping'
+          ? shoppingTab
+          : activePage === 'activity'
+            ? activityTab
+            : '';
+    const openModal = purchaseModalProduct
+      ? 'purchase'
+      : sellerModalProduct
+        ? 'seller_info'
+        : showLocationModal
+          ? 'location'
+          : shoppingFormDraft.showConfirmModal
+            ? 'shopping_confirm'
+            : '';
+
+    return {
+      activePage,
+      activeTab,
+      openModal,
+      activeWorkflow,
+      lastFocusedField,
+      drafts: {
+        parcel: parcelDraft,
+        marketplace_order: marketplaceOrderDraft,
+        seller_listing: sellerDraft,
+        shopping: shoppingFormDraft,
+        shoppingItems: shoppingDraftItems,
+        driver_route: { ...driverRouteFilter, vehicleType: driverVehicleDraft },
+        profile: profileDraft,
+      },
+      buyerLocation: {
+        village: buyerLocation?.village || '',
+        mandal: buyerLocation?.mandal || '',
+        district: buyerLocation?.district || '',
+        state: buyerLocation?.state || '',
+      },
+      availableActions: [
+        'NAVIGATE',
+        'NAVIGATE_BACK',
+        'SWITCH_TAB',
+        'OPEN_MODAL',
+        'CLOSE_MODAL',
+        'SEARCH_PRODUCTS',
+        'FILTER_CATEGORY',
+        'SET_FIELDS',
+        'ADD_SHOPPING_ITEM',
+        'UPDATE_SHOPPING_ITEM',
+        'REMOVE_SHOPPING_ITEM',
+        'APPLY_DRIVER_ROUTE',
+        'READ_SUMMARY',
+        'REQUEST_CONFIRMATION',
+        'SWITCH_LANGUAGE',
+        'CLARIFY',
+      ],
+      availableProducts: products.slice(0, 30).map((p) => ({
+        id: p.id,
+        title: p.title,
+        category: p.category,
+        price: p.price,
+        unit: p.unit,
+      })),
+      summaryCounts: {
+        products: products.length,
+        buyerOrders: activitySummary?.buyerOrders?.length || 0,
+        sellerOrders: activitySummary?.sellerOrders?.length || 0,
+        shoppingRequests: activitySummary?.shopping?.length || 0,
+        parcels: activitySummary?.parcels?.length || 0,
+        driverTrips: activitySummary?.driverTrips?.length || 0,
+      },
+    };
+  }, [
+    activePage,
+    marketplaceTab,
+    shoppingTab,
+    activityTab,
+    purchaseModalProduct,
+    sellerModalProduct,
+    showLocationModal,
+    shoppingFormDraft,
+    activeWorkflow,
+    lastFocusedField,
+    parcelDraft,
+    marketplaceOrderDraft,
+    sellerDraft,
+    shoppingDraftItems,
+    driverRouteFilter,
+    driverVehicleDraft,
+    profileDraft,
+    buyerLocation,
+    products,
+    activitySummary,
+  ]);
+
+  const readSummaryForScope = useCallback(
+    (scope = 'page') => {
+      if (scope === 'shopping_list') {
+        const text =
+          shoppingDraftItems.length === 0
+            ? 'Your shopping list is empty.'
+            : `Your shopping list has ${shoppingDraftItems.length} items: ` +
+              shoppingDraftItems.map((it) => `${it.quantity} ${it.unit} ${it.name}`).join(', ');
+        return text;
+      }
+      if (scope === 'parcels') {
+        const myParcels = parcelRequests.filter((p) => p.senderId === actorId);
+        if (myParcels.length === 0) return 'You have no sent parcel requests yet.';
+        const latest = myParcels[0];
+        return `You have ${myParcels.length} parcel request(s). Latest: ${latest.parcelName} to ${latest.destinationLocation} is ${latest.status}.`;
+      }
+      if (scope === 'orders') {
+        const buyCount = activitySummary?.buyerOrders?.length || 0;
+        const sellCount = activitySummary?.sellerOrders?.length || 0;
+        const pclCount = activitySummary?.parcels?.length || 0;
+        const shopCount = activitySummary?.shopping?.length || 0;
+        const latestOrder = activitySummary?.buyerOrders?.[0];
+        const latestPart = latestOrder
+          ? ` Latest order: ${latestOrder.productTitle} is ${latestOrder.status}.`
+          : '';
+        return `You have ${buyCount} buyer order(s), ${sellCount} seller order(s), ${shopCount} shopping list(s), and ${pclCount} parcel dispatch(es).${latestPart}`;
+      }
+      return `Currently on ${activePage} page with ${products.length} marketplace listings available.`;
+    },
+    [shoppingDraftItems, parcelRequests, actorId, activitySummary, activePage, products.length]
+  );
+
+  // Execute a structured validated VoiceActionPlan
+  const executeVoicePlan = useCallback(
+    async (plan, rawTranscript = '') => {
+      if (!plan) return { spokenSummary: '', pendingConfirmation: null };
+      if (plan.workflow) setActiveWorkflow(plan.workflow);
+
+      const actions = Array.isArray(plan.actions) ? plan.actions : [];
+      let spokenSummary = '';
+      let pendingConfirmation = null;
+
+      for (const action of actions) {
+        switch (action.type) {
+          case 'SWITCH_LANGUAGE': {
+            await toggleLanguage(action.language === 'te' ? 'te' : 'en');
+            break;
+          }
+          case 'NAVIGATE_BACK': {
+            const navKey = `BACK:${rawTranscript}`;
+            const now = Date.now();
+            if (lastVoiceNavRef.current.key !== navKey || now - lastVoiceNavRef.current.at >= 900) {
+              lastVoiceNavRef.current = { key: navKey, at: now };
+              goBack();
+            }
+            break;
+          }
+          case 'NAVIGATE': {
+            const rawPage = String(action.page || 'home').toLowerCase().trim();
+            const CORE_PAGE_MAP = {
+              home: 'home',
+              marketplace: 'marketplace',
+              market: 'marketplace',
+              shop: 'marketplace',
+              transport: 'transport',
+              parcel: 'transport',
+              parcels: 'transport',
+              shopping: 'shopping',
+              'shopping assistance': 'shopping',
+              shopping_assistance: 'shopping',
+              orders: 'activity',
+              order: 'activity',
+              requests: 'activity',
+              request: 'activity',
+              'requests page': 'activity',
+              'request page': 'activity',
+              activity: 'activity',
+              driver: 'driver',
+              profile: 'profile',
+            };
+            const page = CORE_PAGE_MAP[rawPage] || rawPage;
+            const navKey = `${page}:${action.tab || ''}:${rawTranscript}`;
+            const now = Date.now();
+            if (lastVoiceNavRef.current.key !== navKey || now - lastVoiceNavRef.current.at >= 900) {
+              lastVoiceNavRef.current = { key: navKey, at: now };
+              navigateTo(page, {
+                marketplaceTab: action.tab === 'buyer' || action.tab === 'seller' ? action.tab : undefined,
+                shoppingTab: action.tab === 'customer' || action.tab === 'driver' ? action.tab : undefined,
+              });
+            }
+            break;
+          }
+          case 'SWITCH_TAB': {
+            const tab = String(action.tab || '').toLowerCase();
+            if (tab === 'buyer' || tab === 'seller') {
+              setMarketplaceTab(tab);
+            } else if (tab === 'customer' || tab === 'driver') {
+              if (activePage === 'shopping') setShoppingTab(tab);
+            } else if (['all', 'marketplace', 'shopping', 'parcels', 'driver'].includes(tab)) {
+              setActivityTab(tab);
+            }
+            break;
+          }
+          case 'SEARCH_PRODUCTS': {
+            setBuyerSearchQuery(action.query ?? '');
+            if (action.category) setBuyerCategory(action.category);
+            break;
+          }
+          case 'FILTER_CATEGORY': {
+            setBuyerCategory(action.category || 'All');
+            break;
+          }
+          case 'OPEN_MODAL': {
+            const q = String(action.productQuery || '').toLowerCase();
+            const matched =
+              products.find((p) => p.title.toLowerCase() === q) ||
+              products.find((p) => p.title.toLowerCase().includes(q)) ||
+              products[0];
+            if (action.modal === 'purchase' && matched) {
+              setPurchaseModalProduct(matched);
+              setMarketplaceOrderDraft((prev) => ({
+                ...prev,
+                dropLocation: prev.dropLocation || locationToFullLabel(buyerLocation) || 'Tenali, Guntur',
+              }));
+            } else if (action.modal === 'seller_info' && matched) {
+              setSellerModalProduct(matched);
+            } else if (action.modal === 'location') {
+              setShowLocationModal(true);
+            }
+            break;
+          }
+          case 'CLOSE_MODAL': {
+            setPurchaseModalProduct(null);
+            setSellerModalProduct(null);
+            setShowLocationModal(false);
+            setShoppingFormDraft((prev) => ({ ...prev, showConfirmModal: false }));
+            break;
+          }
+          case 'SET_FIELDS': {
+            const fields = action.fields || {};
+            if (action.targetForm === 'parcel') {
+              setParcelDraft((prev) => ({ ...prev, ...fields }));
+            } else if (action.targetForm === 'marketplace_order') {
+              setMarketplaceOrderDraft((prev) => ({ ...prev, ...fields }));
+            } else if (action.targetForm === 'seller_listing') {
+              setSellerDraft((prev) => ({ ...prev, ...fields }));
+              if (fields.title !== undefined) setSellerDraftName(String(fields.title));
+            } else if (action.targetForm === 'shopping') {
+              setShoppingFormDraft((prev) => ({ ...prev, ...fields }));
+            } else if (action.targetForm === 'driver_route') {
+              setDriverRouteFilter((prev) => ({
+                ...prev,
+                ...(fields.origin !== undefined ? { origin: fields.origin } : {}),
+                ...(fields.destination !== undefined ? { destination: fields.destination } : {}),
+                ...(fields.serviceType !== undefined ? { serviceType: fields.serviceType } : {}),
+                ...(fields.includeAll !== undefined ? { includeAll: Boolean(fields.includeAll) } : {}),
+              }));
+              if (fields.vehicleType) setDriverVehicleDraft(String(fields.vehicleType));
+            } else if (action.targetForm === 'profile') {
+              setProfileDraft((prev) => ({ ...prev, ...fields }));
+              if (fields.preferredLanguage) {
+                await toggleLanguage(fields.preferredLanguage);
+              }
+            }
+            break;
+          }
+          case 'ADD_SHOPPING_ITEM': {
+            setShoppingDraftItems((prev) => [
+              ...prev,
+              {
+                id: `voice_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                name: action.name,
+                quantity: Number(action.quantity) || 1,
+                unit: action.unit || 'unit',
+                note: '',
+              },
+            ]);
+            showToast(`Added ${action.quantity} ${action.unit} ${action.name}`);
+            break;
+          }
+          case 'UPDATE_SHOPPING_ITEM': {
+            const targetName = String(action.name || '').toLowerCase();
+            setShoppingDraftItems((prev) =>
+              prev.map((it) =>
+                it.name.toLowerCase().includes(targetName)
+                  ? {
+                      ...it,
+                      ...(action.quantity !== undefined ? { quantity: action.quantity } : {}),
+                      ...(action.unit ? { unit: action.unit } : {}),
+                    }
+                  : it
+              )
+            );
+            showToast(`Updated ${action.name}`);
+            break;
+          }
+          case 'REMOVE_SHOPPING_ITEM': {
+            setShoppingDraftItems((prev) => {
+              if (prev.length === 0) return prev;
+              if (action.target === 'last') return prev.slice(0, -1);
+              const targetName = String(action.name || '').toLowerCase();
+              return prev.filter((it) => !it.name.toLowerCase().includes(targetName));
+            });
+            showToast('Updated shopping list');
+            break;
+          }
+          case 'APPLY_DRIVER_ROUTE': {
+            await applyDriverRoute({
+              originLocation: action.origin !== undefined ? action.origin : driverRouteFilter.origin,
+              destinationLocation:
+                action.destination !== undefined ? action.destination : driverRouteFilter.destination,
+              vehicleType: action.vehicleType || driverVehicleDraft,
+              serviceType: action.serviceType || driverRouteFilter.serviceType,
+              includeAll:
+                action.includeAll !== undefined ? action.includeAll : driverRouteFilter.includeAll,
+            });
+            if (action.vehicleType) setDriverVehicleDraft(action.vehicleType);
+            break;
+          }
+          case 'READ_SUMMARY': {
+            spokenSummary = readSummaryForScope(action.scope);
+            break;
+          }
+          case 'REQUEST_CONFIRMATION': {
+            pendingConfirmation = {
+              operation: action.operation,
+              targetId: action.targetId || '',
+              summary: action.summary,
+            };
+            break;
+          }
+          case 'CLARIFY':
+          default:
+            break;
+        }
+      }
+
+      const finalReply =
+        spokenSummary ||
+        (language === 'te' ? plan.replyTe || plan.reply : plan.reply || plan.replyTe) ||
+        '';
+      return { spokenSummary: finalReply, pendingConfirmation };
+    },
+    [
+      toggleLanguage,
+      goBack,
+      navigateTo,
+      activePage,
+      products,
+      buyerLocation,
+      showToast,
+      applyDriverRoute,
+      driverRouteFilter,
+      driverVehicleDraft,
+      readSummaryForScope,
+      language,
+    ]
+  );
+
+  // Execute sensitive / irreversible operations ONLY after explicit user confirmation
+  const executeConfirmedVoiceOperation = useCallback(
+    async (confirmation) => {
+      if (!confirmation?.operation) return '';
+      const op = confirmation.operation;
+
+      if (op === 'submit_parcel') {
+        if (
+          !parcelDraft.parcelName.trim() ||
+          !(Number(parcelDraft.weightKg) > 0) ||
+          !parcelDraft.pickupLocation.trim() ||
+          !parcelDraft.destinationLocation.trim() ||
+          !parcelDraft.receiverName.trim() ||
+          parcelDraft.receiverPhone.trim().length < 7
+        ) {
+          throw new Error('Missing required parcel details before submission.');
+        }
+        const created = await submitParcelRequest({
+          parcelName: parcelDraft.parcelName.trim(),
+          description: parcelDraft.description.trim(),
+          size: parcelDraft.size || 'MEDIUM',
+          weightKg: Number(parcelDraft.weightKg),
+          handlingNotes: parcelDraft.handlingNotes.trim(),
+          pickupLocation: parcelDraft.pickupLocation.trim(),
+          destinationLocation: parcelDraft.destinationLocation.trim(),
+          receiverName: parcelDraft.receiverName.trim(),
+          receiverPhone: parcelDraft.receiverPhone.trim(),
+        });
+        setParcelDraft((prev) => ({
+          ...prev,
+          parcelName: '',
+          description: '',
+          handlingNotes: '',
+          receiverName: '',
+          receiverPhone: '',
+        }));
+        return `Parcel request ${created.id} submitted for driver pickup.`;
+      }
+
+      if (op === 'submit_marketplace_order') {
+        if (!purchaseModalProduct) throw new Error('No product selected for purchase.');
+        const ord = await placeMarketplaceOrder({
+          productId: purchaseModalProduct.id,
+          quantity: Number(marketplaceOrderDraft.quantity),
+          dropLocation: marketplaceOrderDraft.dropLocation.trim(),
+          notes: marketplaceOrderDraft.notes.trim(),
+          needsDriver: Boolean(marketplaceOrderDraft.needsDriver),
+        });
+        setPurchaseModalProduct(null);
+        return `Purchase request ${ord.id} sent to seller.`;
+      }
+
+      if (op === 'submit_shopping') {
+        const validItems = shoppingDraftItems.filter((it) => it.name.trim() && Number(it.quantity) > 0);
+        if (validItems.length === 0) throw new Error('Add at least one valid shopping item.');
+        const req = await submitShoppingRequest({
+          title: shoppingFormDraft.title.trim() || 'Shopping Errand',
+          shoppingLocation: shoppingFormDraft.shoppingLocation.trim(),
+          deliveryLocation: shoppingFormDraft.deliveryLocation.trim(),
+          budgetCeiling: Number(shoppingFormDraft.budgetCeiling || 0),
+          instructions: shoppingFormDraft.instructions.trim(),
+          allowSubstitutions: Boolean(shoppingFormDraft.allowSubstitutions),
+          sourceType: 'voice',
+          items: validItems.map((it) => ({
+            name: it.name.trim(),
+            quantity: Number(it.quantity),
+            unit: it.unit.trim() || 'unit',
+            note: it.note || '',
+          })),
+        });
+        setShoppingFormDraft((prev) => ({ ...prev, showConfirmModal: false, instructions: '' }));
+        return `Shopping request ${req.id} submitted.`;
+      }
+
+      if (op === 'publish_product') {
+        if (!sellerDraft.title.trim() || !(Number(sellerDraft.price) > 0) || !(Number(sellerDraft.quantity) > 0)) {
+          throw new Error('Product title, price, and quantity are required.');
+        }
+        const created = await publishProduct({
+          title: sellerDraft.title.trim(),
+          titleTelugu: sellerDraft.titleTelugu.trim(),
+          businessName: sellerDraft.businessName.trim() || `${userProfile.name} Enterprise`,
+          description: sellerDraft.description.trim(),
+          category: sellerDraft.category || 'Farm Equipment',
+          price: Number(sellerDraft.price),
+          quantity: Number(sellerDraft.quantity),
+          unit: sellerDraft.unit.trim() || 'unit',
+          imageUrl: sellerDraft.imageUrl || '',
+          village: userProfile.village || 'Tenali',
+          mandal: userProfile.mandal || 'Tenali',
+          district: userProfile.district || 'Guntur',
+          state: userProfile.state || 'Andhra Pradesh',
+        });
+        setSellerDraft((prev) => ({ ...prev, title: '', price: '', quantity: '', description: '' }));
+        setSellerDraftName('');
+        return `Published "${created.title}" on Marketplace.`;
+      }
+
+      if (op === 'cancel_parcel') {
+        const target = parcelRequests.find(
+          (p) => p.senderId === actorId && p.status === 'PENDING' && (!confirmation.targetId || p.id === confirmation.targetId)
+        );
+        if (!target) throw new Error('No pending parcel dispatch found to cancel.');
+        await changeParcelStatus(target.id, 'CANCELLED');
+        return `Cancelled parcel ${target.id}.`;
+      }
+
+      return 'Action completed.';
+    },
+    [
+      parcelDraft,
+      submitParcelRequest,
+      purchaseModalProduct,
+      marketplaceOrderDraft,
+      placeMarketplaceOrder,
+      shoppingDraftItems,
+      shoppingFormDraft,
+      submitShoppingRequest,
+      sellerDraft,
+      userProfile,
+      publishProduct,
+      parcelRequests,
+      actorId,
+      changeParcelStatus,
+    ]
+  );
+
+  // Backward-compatible Voice Intent Executor
   const executeVoiceIntent = async (intent) => {
     if (!intent) return;
+    const CORE_PAGE_ROUTE_MAP = {
+      home: 'home',
+      marketplace: 'marketplace',
+      transport: 'transport',
+      shopping: 'shopping',
+      'shopping assistance': 'shopping',
+      orders: 'activity',
+      requests: 'activity',
+      activity: 'activity',
+      driver: 'driver',
+      profile: 'profile',
+    };
+
     switch (intent.type) {
-      case 'NAVIGATE_BACK':
+      case 'NAVIGATE_BACK': {
+        const navKey = `BACK:${intent.rawText || ''}`;
+        const now = Date.now();
+        if (lastVoiceNavRef.current.key === navKey && now - lastVoiceNavRef.current.at < 900) {
+          return;
+        }
+        lastVoiceNavRef.current = { key: navKey, at: now };
         goBack();
         break;
-      case 'NAVIGATE':
-        navigateTo(intent.payload.page, {
-          marketplaceTab: intent.payload.tab,
-          shoppingTab: intent.payload.shoppingTab,
+      }
+      case 'NAVIGATE': {
+        const rawPage = String(intent.payload?.page || 'home').toLowerCase();
+        const page = CORE_PAGE_ROUTE_MAP[rawPage] || rawPage;
+        const tab = intent.payload?.tab || '';
+        const navKey = `${page}:${tab}:${intent.rawText || ''}`;
+        const now = Date.now();
+        if (lastVoiceNavRef.current.key === navKey && now - lastVoiceNavRef.current.at < 900) {
+          return;
+        }
+        lastVoiceNavRef.current = { key: navKey, at: now };
+        navigateTo(page, {
+          marketplaceTab: intent.payload?.tab,
+          shoppingTab: intent.payload?.shoppingTab,
         });
         break;
+      }
       case 'SET_ROUTE':
         await applyDriverRoute({
           originLocation: intent.payload.origin || '',
@@ -456,6 +1094,55 @@ export function AppProvider({ children }) {
         setBuyerCategory('All');
         navigateTo('marketplace', { marketplaceTab: 'buyer' });
         break;
+      case 'ADD_SHOPPING_ITEM': {
+        const { name, quantity, unit } = intent.payload;
+        setShoppingDraftItems((prev) => [
+          ...prev,
+          { id: `voice_${Date.now()}`, name, quantity: Number(quantity) || 1, unit: unit || 'unit', note: '' },
+        ]);
+        navigateTo('shopping', { shoppingTab: 'customer' });
+        showToast(`Added ${quantity} ${unit} ${name} to shopping list`);
+        break;
+      }
+      case 'REMOVE_SHOPPING_ITEM': {
+        setShoppingDraftItems((prev) => {
+          if (prev.length === 0) return prev;
+          if (intent.payload.target === 'last') {
+            return prev.slice(0, -1);
+          }
+          const targetName = String(intent.payload.name || '').toLowerCase();
+          return prev.filter((it) => !it.name.toLowerCase().includes(targetName));
+        });
+        navigateTo('shopping', { shoppingTab: 'customer' });
+        showToast('Updated shopping list');
+        break;
+      }
+      case 'UPDATE_SHOPPING_ITEM': {
+        const targetName = String(intent.payload.name || '').toLowerCase();
+        setShoppingDraftItems((prev) =>
+          prev.map((it) =>
+            it.name.toLowerCase().includes(targetName)
+              ? {
+                  ...it,
+                  quantity: intent.payload.quantity,
+                  ...(intent.payload.unit ? { unit: intent.payload.unit } : {}),
+                }
+              : it
+          )
+        );
+        navigateTo('shopping', { shoppingTab: 'customer' });
+        showToast(`Updated ${intent.payload.name} quantity`);
+        break;
+      }
+      case 'READ_SHOPPING_LIST': {
+        const summaryText =
+          shoppingDraftItems.length === 0
+            ? 'Your shopping list is empty.'
+            : shoppingDraftItems.map((it) => `${it.quantity} ${it.unit} ${it.name}`).join(', ');
+        speakText(summaryText, language === 'te' ? 'te-IN' : 'en-IN');
+        showToast(summaryText);
+        break;
+      }
       default:
         break;
     }
@@ -501,8 +1188,30 @@ export function AppProvider({ children }) {
         setBuyerCategory,
         sellerDraftName,
         setSellerDraftName,
+        parcelDraft,
+        setParcelDraft,
+        sellerDraft,
+        setSellerDraft,
+        showLocationModal,
+        setShowLocationModal,
+        sellerModalProduct,
+        setSellerModalProduct,
+        purchaseModalProduct,
+        setPurchaseModalProduct,
+        marketplaceOrderDraft,
+        setMarketplaceOrderDraft,
+        shoppingFormDraft,
+        setShoppingFormDraft,
         driverRouteFilter,
         setDriverRouteFilter,
+        driverVehicleDraft,
+        setDriverVehicleDraft,
+        activityTab,
+        setActivityTab,
+        profileDraft,
+        setProfileDraft,
+        shoppingDraftItems,
+        setShoppingDraftItems,
         publishProduct,
         editProduct,
         placeMarketplaceOrder,
@@ -517,6 +1226,40 @@ export function AppProvider({ children }) {
         claimDriverRequest,
         skipDriverRequest,
         executeVoiceIntent,
+        executeVoicePlan,
+        executeConfirmedVoiceOperation,
+        buildUiContextSnapshot,
+        interpretVoiceRemote: async (payload) => {
+          const ctx = payload?.uiContext || {};
+          const rawDrafts = ctx.drafts || {};
+          const sanitizedDrafts = {
+            ...rawDrafts,
+            parcel: rawDrafts.parcel
+              ? {
+                  ...rawDrafts.parcel,
+                  receiverPhone: rawDrafts.parcel.receiverPhone ? '[provided]' : '',
+                }
+              : undefined,
+            profile: rawDrafts.profile
+              ? {
+                  ...rawDrafts.profile,
+                  phone: rawDrafts.profile.phone ? '[provided]' : '',
+                }
+              : undefined,
+          };
+          return apiInterpretVoiceIntent({
+            ...payload,
+            uiContext: {
+              ...ctx,
+              drafts: sanitizedDrafts,
+            },
+          });
+        },
+        lastFocusedField,
+        voiceConversation,
+        setVoiceConversation,
+        voiceFeedback,
+        setVoiceFeedback,
         refreshAll,
         loading,
         toast,
