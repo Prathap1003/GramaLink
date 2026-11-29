@@ -9,18 +9,18 @@ datasource db {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model delivery_assignments {
-  assignment_id     Int               @id @default(autoincrement())
-  service_type      String            @db.VarChar(50)
+  assignment_id     Int                @id @default(autoincrement())
+  service_type      String             @db.VarChar(50)
   reference_id      Int
   request_id        Int?
   driver_id         Int
-  status            String            @db.VarChar(25)
-  is_active         Boolean?          @default(true)
-  accepted_at       DateTime?         @db.Timestamp(6)
-  created_at        DateTime?         @default(now()) @db.Timestamp(6)
-  updated_at        DateTime?         @default(now()) @db.Timestamp(6)
-  users             users             @relation(fields: [driver_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
-  delivery_requests delivery_requests? @relation(fields: [request_id], references: [request_id], onDelete: NoAction, onUpdate: NoAction)
+  status            String             @db.VarChar(25)
+  is_active         Boolean?           @default(true)
+  accepted_at       DateTime?          @db.Timestamp(6)
+  created_at        DateTime?          @default(now()) @db.Timestamp(6)
+  updated_at        DateTime?          @default(now()) @db.Timestamp(6)
+  users             users              @relation(fields: [driver_id], references: [user_id], onDelete: Restrict, onUpdate: Cascade)
+  delivery_requests delivery_requests? @relation(fields: [request_id], references: [request_id], onDelete: SetNull, onUpdate: Cascade)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -36,10 +36,10 @@ model delivery_requests {
   created_at                                                       DateTime?              @default(now()) @db.Timestamp(6)
   updated_at                                                       DateTime?              @default(now()) @db.Timestamp(6)
   delivery_assignments                                             delivery_assignments[]
-  users                                                            users                  @relation(fields: [buyer_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
-  user_address_delivery_requests_delivery_address_idTouser_address user_address           @relation("delivery_requests_delivery_address_idTouser_address", fields: [delivery_address_id], references: [address_id], onDelete: NoAction, onUpdate: NoAction)
-  user_address_delivery_requests_pickup_address_idTouser_address   user_address           @relation("delivery_requests_pickup_address_idTouser_address", fields: [pickup_address_id], references: [address_id], onDelete: NoAction, onUpdate: NoAction)
-  products                                                         products               @relation(fields: [product_id], references: [product_id], onDelete: NoAction, onUpdate: NoAction)
+  users                                                            users                  @relation(fields: [buyer_id], references: [user_id], onDelete: Restrict, onUpdate: Cascade)
+  user_address_delivery_requests_delivery_address_idTouser_address user_address           @relation("delivery_requests_delivery_address_idTouser_address", fields: [delivery_address_id], references: [address_id], onDelete: Restrict, onUpdate: Cascade)
+  user_address_delivery_requests_pickup_address_idTouser_address   user_address           @relation("delivery_requests_pickup_address_idTouser_address", fields: [pickup_address_id], references: [address_id], onDelete: Restrict, onUpdate: Cascade)
+  products                                                         products               @relation(fields: [product_id], references: [product_id], onDelete: Restrict, onUpdate: Cascade)
 }
 
 model driver_routes {
@@ -48,12 +48,13 @@ model driver_routes {
   source_location      String    @db.VarChar(150)
   destination_location String    @db.VarChar(150)
   selected_at          DateTime? @default(now()) @db.Timestamp(6)
-  users                users     @relation(fields: [driver_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  users                users     @relation(fields: [driver_id], references: [user_id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model products {
   product_id         Int                 @id @default(autoincrement())
+  external_id        String?             @db.VarChar(100)
   seller_id          Int
   product_name       String              @db.VarChar(150)
   description        String?
@@ -65,7 +66,7 @@ model products {
   created_at         DateTime?           @default(now()) @db.Timestamp(6)
   updated_at         DateTime?           @default(now()) @db.Timestamp(6)
   delivery_requests  delivery_requests[]
-  users              users               @relation(fields: [seller_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  users              users               @relation(fields: [seller_id], references: [user_id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -93,21 +94,22 @@ model user_address {
   created_at                                                            DateTime?           @default(now()) @db.Timestamp(6)
   delivery_requests_delivery_requests_delivery_address_idTouser_address delivery_requests[] @relation("delivery_requests_delivery_address_idTouser_address")
   delivery_requests_delivery_requests_pickup_address_idTouser_address   delivery_requests[] @relation("delivery_requests_pickup_address_idTouser_address")
-  users                                                                 users               @relation(fields: [user_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction, map: "user_addresses_user_id_fkey")
+  users                                                                 users               @relation(fields: [user_id], references: [user_id], onDelete: Cascade, onUpdate: Cascade, map: "user_addresses_user_id_fkey")
 }
 
 model user_roles {
   user_id     Int
   role_id     Int
   assigned_at DateTime? @default(now()) @db.Timestamp(6)
-  roles       roles     @relation(fields: [role_id], references: [role_id], onDelete: NoAction, onUpdate: NoAction)
-  users       users     @relation(fields: [user_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
+  roles       roles     @relation(fields: [role_id], references: [role_id], onDelete: Cascade, onUpdate: Cascade)
+  users       users     @relation(fields: [user_id], references: [user_id], onDelete: Cascade, onUpdate: Cascade)
 
   @@id([user_id, role_id])
 }
 
 model users {
   user_id              Int                    @id @default(autoincrement())
+  external_id          String?                @db.VarChar(100)
   name                 String                 @db.VarChar(100)
   phone                String                 @unique @db.VarChar(15)
   created_at           DateTime?              @default(now()) @db.Timestamp(6)

@@ -112,8 +112,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS external_id VARCHAR(100);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS external_id VARCHAR(100);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS village VARCHAR(100);
 
--- Backfill village for existing products if NULL
-UPDATE products SET village = 'Tenali' WHERE village IS NULL OR village = '';
+-- Backfill village for existing products using neutral fallback 'Unassigned' if NULL
+UPDATE products SET village = 'Unassigned' WHERE village IS NULL OR village = '';
 
 -- Assertion block for products.village
 DO $$
@@ -128,23 +128,45 @@ END $$;
 
 ALTER TABLE products ALTER COLUMN village SET NOT NULL;
 
--- Ensure generated user_ and prod_ external IDs cannot collide with existing IDs, and preserve all existing non-empty external IDs
+-- Safe external_id generation without overwriting existing non-empty IDs; abort on collision
+DO $$
+DECLARE
+    dup_count INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO dup_count FROM (
+        SELECT external_id FROM users WHERE external_id IS NOT NULL AND external_id != '' GROUP BY external_id HAVING COUNT(*) > 1
+    ) t;
+    IF dup_count > 0 THEN
+        RAISE EXCEPTION 'Migration aborted: duplicate external_id values detected in users table';
+    END IF;
+END $$;
+
 UPDATE users 
 SET external_id = 'user_' || user_id 
-WHERE external_id IS NULL OR external_id = '' 
-   OR external_id IN (SELECT external_id FROM users GROUP BY external_id HAVING COUNT(*) > 1);
+WHERE external_id IS NULL OR external_id = '';
+
+DO $$
+DECLARE
+    dup_count INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO dup_count FROM (
+        SELECT external_id FROM products WHERE external_id IS NOT NULL AND external_id != '' GROUP BY external_id HAVING COUNT(*) > 1
+    ) t;
+    IF dup_count > 0 THEN
+        RAISE EXCEPTION 'Migration aborted: duplicate external_id values detected in products table';
+    END IF;
+END $$;
 
 UPDATE products 
 SET external_id = 'prod_' || product_id 
-WHERE external_id IS NULL OR external_id = '' 
-   OR external_id IN (SELECT external_id FROM products GROUP BY external_id HAVING COUNT(*) > 1);
+WHERE external_id IS NULL OR external_id = '';
 
 -- Create unique indexes safely
 CREATE UNIQUE INDEX IF NOT EXISTS users_phone_key ON users(phone);
 CREATE UNIQUE INDEX IF NOT EXISTS users_external_id_key ON users(external_id) WHERE external_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS products_external_id_key ON products(external_id) WHERE external_id IS NOT NULL;
 
--- Exact Partial Unique Index for Delivery Assignments as requested
+-- Exact Partial Unique Index for Delivery Assignments
 CREATE UNIQUE INDEX IF NOT EXISTS active_service_reference_idx
 ON delivery_assignments (service_type, reference_id)
 WHERE is_active = TRUE;
