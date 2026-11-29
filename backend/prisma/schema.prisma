@@ -10,14 +10,17 @@ datasource db {
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model delivery_assignments {
   assignment_id     Int               @id @default(autoincrement())
-  request_id        Int
+  service_type      String            @db.VarChar(50)
+  reference_id      Int
+  request_id        Int?
   driver_id         Int
   status            String            @db.VarChar(25)
+  is_active         Boolean?          @default(true)
   accepted_at       DateTime?         @db.Timestamp(6)
   created_at        DateTime?         @default(now()) @db.Timestamp(6)
   updated_at        DateTime?         @default(now()) @db.Timestamp(6)
   users             users             @relation(fields: [driver_id], references: [user_id], onDelete: NoAction, onUpdate: NoAction)
-  delivery_requests delivery_requests @relation(fields: [request_id], references: [request_id], onDelete: NoAction, onUpdate: NoAction)
+  delivery_requests delivery_requests? @relation(fields: [request_id], references: [request_id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

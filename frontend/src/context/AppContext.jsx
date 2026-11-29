@@ -1,384 +1,463 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import {
-  DEFAULT_BUYER_LOCATION,
-  DEFAULT_SELLER_LOCATION,
-  locationToString,
-} from '../services/locationService';
+  acceptDriverRequest as apiAcceptDriverRequest,
+  addUserAddress as apiAddUserAddress,
+  createMarketplaceOrder as apiCreateMarketplaceOrder,
+  createMarketplaceProduct as apiCreateMarketplaceProduct,
+  createParcelRequest as apiCreateParcelRequest,
+  createShoppingRequest as apiCreateShoppingRequest,
+  discoverDriverRequests as apiDiscoverDriverRequests,
+  fetchActivitySummary,
+  fetchDriverAssignments,
+  fetchDriverRoutes,
+  fetchMarketplaceOrders,
+  fetchMarketplaceProducts,
+  fetchParcelRequests,
+  fetchShoppingRequests,
+  getCurrentUser,
+  listUserProfiles,
+  rejectDriverRequest as apiRejectDriverRequest,
+  saveDriverRoute as apiSaveDriverRoute,
+  setActiveActorId,
+  submitShoppingApproval as apiSubmitShoppingApproval,
+  updateCurrentUser as apiUpdateCurrentUser,
+  updateMarketplaceOrderStatus as apiUpdateMarketplaceOrderStatus,
+  updateMarketplaceProduct as apiUpdateMarketplaceProduct,
+  updateParcelStatus as apiUpdateParcelStatus,
+  updateShoppingItems as apiUpdateShoppingItems,
+  updateShoppingStatus as apiUpdateShoppingStatus,
+} from '../services/apiService';
 import {
-  ASSET_IMAGES,
-  INITIAL_PRODUCTS,
-  INITIAL_REQUESTS,
-  INITIAL_ROUTE_HISTORY,
-  INITIAL_SELLERS,
-  INITIAL_USER_PROFILE,
-} from '../services/mockData';
+  auth,
+  db,
+  handleFirestoreError,
+  onAuthStateChanged,
+  OperationType,
+  signInWithGoogle,
+  signOutFirebase,
+  testConnection,
+} from '../services/firebaseClient';
+import { DEFAULT_BUYER_LOCATION } from '../services/locationService';
 import { translations } from '../services/translations';
-import { searchProducts } from '../services/apiService';
-
-const BUYER_ADDRESSES_STORAGE_KEY = 'gramalink_buyer_addresses';
-
-function loadInitialBuyerAddresses() {
-  try {
-    const raw = typeof window !== 'undefined' && window.localStorage.getItem(BUYER_ADDRESSES_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return [
-    {
-      id: 1,
-      label: 'Home',
-      ...DEFAULT_BUYER_LOCATION,
-      isDefault: true,
-    },
-  ];
-}
 
 const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
-  const [language, setLanguage] = useState(INITIAL_USER_PROFILE.preferredLanguage);
-  const [activePage, setActivePage] = useState('home'); // 'home' | 'buyer' | 'seller' | 'driver' | 'activity' | 'profile'
-  const [userProfile, setUserProfile] = useState(INITIAL_USER_PROFILE);
+  const [language, setLanguage] = useState('en');
+  const [activePage, setActivePage] = useState('home'); // 'home' | 'marketplace' | 'shopping' | 'transport' | 'driver' | 'activity' | 'profile'
+  const [navHistory, setNavHistory] = useState(['home']);
+  const [marketplaceTab, setMarketplaceTab] = useState('buyer'); // 'buyer' | 'seller'
+  const [shoppingTab, setShoppingTab] = useState('customer'); // 'customer' | 'driver'
 
-  const [sellers] = useState(INITIAL_SELLERS);
-  const [products, setProducts] = useState(INITIAL_PRODUCTS);
-  const [requests, setRequests] = useState(INITIAL_REQUESTS);
-  const [routeHistory, setRouteHistory] = useState(INITIAL_ROUTE_HISTORY);
+  // Active participant (preview switcher) + optional Google Cloud Auth
+  const [actorId, setActorId] = useState('user_suresh');
+  const [profiles, setProfiles] = useState([]);
+  const [userProfile, setUserProfile] = useState({
+    id: 'user_suresh',
+    name: 'Suresh Babu',
+    phone: '9876543212',
+    preferredLanguage: 'en',
+    village: 'Tenali',
+    mandal: 'Tenali',
+    district: 'Guntur',
+    state: 'Andhra Pradesh',
+    savedAddresses: [],
+  });
+  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
 
-  // Hierarchical location state
-  const [sellerLocation, setSellerLocation] = useState(DEFAULT_SELLER_LOCATION);
-  const [buyerSavedAddresses, setBuyerSavedAddresses] = useState(loadInitialBuyerAddresses);
-  const [sessionBuyerLocation, setSessionBuyerLocation] = useState(null);
+  // Domain data state (loaded from backend API)
+  const [products, setProducts] = useState([]);
+  const [marketplaceOrders, setMarketplaceOrders] = useState([]);
+  const [shoppingRequests, setShoppingRequests] = useState([]);
+  const [parcelRequests, setParcelRequests] = useState([]);
+  const [driverRoutes, setDriverRoutes] = useState([]);
+  const [driverDiscoverList, setDriverDiscoverList] = useState([]);
+  const [driverAssignments, setDriverAssignments] = useState([]);
+  const [activitySummary, setActivitySummary] = useState({
+    buyerOrders: [],
+    sellerOrders: [],
+    shopping: [],
+    parcels: [],
+    driverTrips: [],
+  });
 
-  const persistBuyerAddresses = (next) => {
-    setBuyerSavedAddresses(next);
-    try {
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(BUYER_ADDRESSES_STORAGE_KEY, JSON.stringify(next));
-      }
-    } catch {
-      // Ignore storage write errors
-    }
-  };
-
-  const defaultBuyerAddress = buyerSavedAddresses.find((a) => a.isDefault) || null;
-  const activeBuyerLocation = sessionBuyerLocation || (defaultBuyerAddress
-    ? {
-        state: defaultBuyerAddress.state,
-        district: defaultBuyerAddress.district,
-        mandal: defaultBuyerAddress.mandal,
-        village: defaultBuyerAddress.village,
-      }
-    : null);
-
-  // Shared search & driver route state
+  // UI filters & shared drafts
+  const [buyerLocation, setBuyerLocation] = useState(DEFAULT_BUYER_LOCATION);
   const [buyerSearchQuery, setBuyerSearchQuery] = useState('');
-  const [buyerCategory, setBuyerCategory] = useState('all');
-  const [driverRoute, setDriverRoute] = useState({ origin: 'Tenali', destination: 'Guntur' });
+  const [buyerCategory, setBuyerCategory] = useState('All');
   const [sellerDraftName, setSellerDraftName] = useState('');
-  const [toast, setToast] = useState(null);
+  const [driverRouteFilter, setDriverRouteFilter] = useState({
+    origin: 'Mangalagiri',
+    destination: 'Tenali',
+    serviceType: 'ALL',
+    includeAll: false,
+  });
 
-  // Voice search API state
-  const [searchResults, setSearchResults] = useState([]);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [toast, setToast] = useState(null);
 
   const t = translations[language] || translations.en;
 
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type, id: Date.now() });
+  const showToast = useCallback((message, type = 'success') => {
+    const id = Date.now();
+    setToast({ message, type, id });
     setTimeout(() => {
-      setToast((prev) => (prev && Date.now() - prev.id >= 3200 ? null : prev));
-    }, 3400);
-  };
+      setToast((prev) => (prev && prev.id === id ? null : prev));
+    }, 3600);
+  }, []);
 
-  const navigateTo = (page) => {
+  // 1. Validate Firestore connection on startup & monitor Google Auth state
+  useEffect(() => {
+    testConnection();
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user || null);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // 2. Attach real-time Firestore listener ONLY when signed in with verified email
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.emailVerified) return undefined;
+    const productsQuery = query(collection(db, 'products'), where('isAvailable', '==', true));
+    const unsub = onSnapshot(
+      productsQuery,
+      () => {
+        // Cloud products snapshot reachable when signed in
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, 'products');
+        } catch {
+          // Handled cleanly without crashing unconfigured workspaces
+        }
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  // 3. Synchronize backend transactional store
+  const refreshAll = useCallback(
+    async (customRouteFilter) => {
+      setActiveActorId(actorId);
+      const rf = customRouteFilter || driverRouteFilter;
+      try {
+        const [
+          profilesRes,
+          userRes,
+          prodRes,
+          ordersRes,
+          shopMineRes,
+          shopAvailRes,
+          parcelMineRes,
+          parcelAvailRes,
+          routesRes,
+          discoverRes,
+          assignRes,
+          actRes,
+        ] = await Promise.all([
+          listUserProfiles(),
+          getCurrentUser(),
+          fetchMarketplaceProducts(),
+          fetchMarketplaceOrders('all'),
+          fetchShoppingRequests('mine'),
+          fetchShoppingRequests('available'),
+          fetchParcelRequests('mine'),
+          fetchParcelRequests('available'),
+          fetchDriverRoutes(false),
+          apiDiscoverDriverRequests(rf),
+          fetchDriverAssignments(),
+          fetchActivitySummary(),
+        ]);
+
+        if (profilesRes?.users) setProfiles(profilesRes.users);
+        if (userRes?.user) {
+          setUserProfile(userRes.user);
+          if (userRes.user.village) {
+            setBuyerLocation({
+              village: userRes.user.village,
+              mandal: userRes.user.mandal || userRes.user.village,
+              district: userRes.user.district || '',
+              state: userRes.user.state || 'Andhra Pradesh',
+            });
+          }
+        }
+        setProducts(prodRes?.products || []);
+        setMarketplaceOrders(ordersRes?.orders || []);
+
+        // Merge customer's own and available shopping requests (deduplicated)
+        const shopMap = new Map();
+        [...(shopMineRes?.requests || []), ...(shopAvailRes?.requests || [])].forEach((r) =>
+          shopMap.set(r.id, r)
+        );
+        setShoppingRequests(Array.from(shopMap.values()));
+
+        const parcelMap = new Map();
+        [...(parcelMineRes?.parcels || []), ...(parcelAvailRes?.parcels || [])].forEach((p) =>
+          parcelMap.set(p.id, p)
+        );
+        setParcelRequests(Array.from(parcelMap.values()));
+
+        setDriverRoutes(routesRes?.routes || []);
+        setDriverDiscoverList(discoverRes?.requests || []);
+        setDriverAssignments(assignRes?.assignments || []);
+        setActivitySummary(
+          actRes?.activity || {
+            buyerOrders: [],
+            sellerOrders: [],
+            shopping: [],
+            parcels: [],
+            driverTrips: [],
+          }
+        );
+      } catch (err) {
+        showToast(err.message || 'Unable to refresh data from backend', 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [actorId, driverRouteFilter, showToast]
+  );
+
+  useEffect(() => {
+    refreshAll();
+  }, [actorId]);
+
+  const navigateTo = useCallback((page, options = {}) => {
+    if (options.marketplaceTab) setMarketplaceTab(options.marketplaceTab);
+    if (options.shoppingTab) setShoppingTab(options.shoppingTab);
     setActivePage(page);
-    if (page === 'buyer' || page === 'seller' || page === 'driver') {
-      setUserProfile((prev) => ({ ...prev, activeRole: page }));
+    setNavHistory((prev) => (prev[prev.length - 1] === page ? prev : [...prev, page].slice(-12)));
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
-  const toggleLanguage = (nextLang) => {
-    const resolved = nextLang || (language === 'en' ? 'te' : 'en');
-    setLanguage(resolved);
-    setUserProfile((prev) => ({ ...prev, preferredLanguage: resolved }));
-  };
-
-  // Hierarchical location helpers
-  const updateSellerLocation = (newLocation) => setSellerLocation(newLocation);
-
-  const addBuyerAddress = (address, makeDefault = false) => {
-    const newEntry = {
-      id: Date.now(),
-      label: address.label || address.village || 'Saved Address',
-      state: address.state,
-      district: address.district,
-      mandal: address.mandal,
-      village: address.village,
-      isDefault: makeDefault,
-    };
-    const base = makeDefault
-      ? buyerSavedAddresses.map((addr) => ({ ...addr, isDefault: false }))
-      : buyerSavedAddresses;
-    persistBuyerAddresses([newEntry, ...base]);
-  };
-
-  const setDefaultBuyerAddress = (id) => {
-    const next = buyerSavedAddresses.map((addr) => ({ ...addr, isDefault: addr.id === id }));
-    persistBuyerAddresses(next);
-    setSessionBuyerLocation(null);
-  };
-
-  const applyBuyerLocation = (loc, saveAsDefault = false) => {
-    const structured = {
-      state: loc.state || '',
-      district: loc.district || '',
-      mandal: loc.mandal || '',
-      village: loc.village || '',
-    };
-    if (saveAsDefault && structured.village) {
-      const existing = buyerSavedAddresses.find(
-        (a) =>
-          a.state === structured.state &&
-          a.district === structured.district &&
-          a.mandal === structured.mandal &&
-          a.village === structured.village
-      );
-      if (existing) {
-        setDefaultBuyerAddress(existing.id);
-      } else {
-        addBuyerAddress({ ...structured, label: structured.village }, true);
+  const goBack = useCallback(() => {
+    setNavHistory((prev) => {
+      if (prev.length <= 1) {
+        setActivePage('home');
+        return ['home'];
       }
-      setSessionBuyerLocation(null);
-    } else {
-      setSessionBuyerLocation(structured);
+      const next = prev.slice(0, -1);
+      setActivePage(next[next.length - 1]);
+      return next;
+    });
+  }, []);
+
+  const goHome = useCallback(() => {
+    navigateTo('home');
+  }, [navigateTo]);
+
+  const toggleLanguage = useCallback(
+    async (nextLang) => {
+      const resolved = nextLang || (language === 'en' ? 'te' : 'en');
+      setLanguage(resolved);
+      setUserProfile((prev) => ({ ...prev, preferredLanguage: resolved }));
+    },
+    [language]
+  );
+
+  const switchParticipant = useCallback((nextUserId) => {
+    setActiveActorId(nextUserId);
+    setActorId(nextUserId);
+  }, []);
+
+  // Profile actions
+  const saveProfile = async (payload) => {
+    const res = await apiUpdateCurrentUser(payload);
+    if (res?.user) {
+      setUserProfile(res.user);
+      setLanguage(res.user.preferredLanguage || language);
     }
+    await refreshAll();
+    showToast(language === 'te' ? 'ప్రొఫైల్ సేవ్ చేయబడింది' : 'Profile saved');
+    return res?.user;
   };
 
-  // Voice: Perform product search via backend API
-  const performVoiceSearch = async ({ product, buyerLocation }) => {
-    setSearchLoading(true);
-    setSearchError(null);
-    try {
-      const result = await searchProducts({
-        query: product || '',
-        category: undefined,
-        state: buyerLocation?.state || undefined,
-        district: buyerLocation?.district || undefined,
-        mandal: buyerLocation?.mandal || undefined,
-        village: buyerLocation?.village || undefined,
-      });
-      const products = result.products || [];
-      setSearchResults(products);
-      if (products.length === 0) {
-        showToast(
-          language === 'te'
-            ? 'ఎదుకోలేదు'
-            : 'No products found',
-          'info'
-        );
-      } else {
-        showToast(
-          language === 'te'
-            ? `${products.length} ఉత్పత్తులు దొరికాయి`
-            : `${products.length} products found`,
-          'success'
-        );
-      }
-      return result;
-    } catch (err) {
-      const msg = err.message || 'Search failed';
-      setSearchError(msg);
-      setSearchResults([]);
-      showToast(msg, 'error');
-      return null;
-    } finally {
-      setSearchLoading(false);
-    }
+  const addAddress = async (payload) => {
+    const res = await apiAddUserAddress(payload);
+    await refreshAll();
+    showToast(language === 'te' ? 'చిరునామా జోడించబడింది' : 'Address saved');
+    return res?.addresses;
   };
 
-  // Buyer: Create Delivery Request
-  const createDeliveryRequest = ({ product, quantity, dropLocation, notes }) => {
-    const seller = sellers.find((s) => s.id === product.sellerId) || {
-      id: 99,
-      name: userProfile.name,
-    };
-    const newReq = {
-      id: Math.floor(500 + Math.random() * 4000),
-      buyerId: userProfile.id,
-      buyerName: userProfile.name,
-      buyerPhone: userProfile.phone,
-      productId: product.id,
-      productName: product.name,
-      productNameTelugu: product.nameTelugu || product.name,
-      sellerId: seller.id,
-      sellerName: seller.name,
-      quantity: Number(quantity),
-      unit: product.unit,
-      totalPrice: Number(quantity) * Number(product.price),
-      pickupLocation: product.location,
-      dropLocation: dropLocation.trim(),
-      status: 'PENDING',
-      notes: notes?.trim() || '',
-      createdAt: new Date().toISOString(),
-    };
-    setRequests((prev) => [newReq, ...prev]);
+  // Marketplace actions
+  const publishProduct = async (payload) => {
+    const res = await apiCreateMarketplaceProduct(payload);
+    await refreshAll();
     showToast(
       language === 'te'
-        ? `${product.nameTelugu || product.name} కోసం డెలివరీ అభ్యర్థన పంపబడింది!`
-        : `Delivery request #${newReq.id} sent for ${product.name}!`
+        ? `"${res.product.title}" జాబితాలో చేర్చబడింది`
+        : `"${res.product.title}" listed on Marketplace`
     );
-    return newReq;
+    return res.product;
   };
 
-  // Seller: Add Product
-  const addSellerProduct = (form) => {
-    const imageMap = {
-      Vegetables: ASSET_IMAGES.vegetables,
-      Grains: ASSET_IMAGES.grainsDairy,
-      Dairy: ASSET_IMAGES.grainsDairy,
-      Fruits: ASSET_IMAGES.heroMarket,
-    };
-    const newProduct = {
-      id: Date.now(),
-      sellerId: 1, // Linked to primary demo seller for unified demo
-      name: form.name.trim(),
-      nameTelugu: form.nameTelugu?.trim() || form.name.trim(),
-      category: form.category,
-      price: Number(form.price),
-      unit: form.unit,
-      availableQty: Number(form.availableQty),
-      location: form.location ? form.location.trim() : (locationToString(sellerLocation) || 'Unknown'),
-      locationDetails: { ...sellerLocation },
-      isAvailable: true,
-      image: imageMap[form.category] || ASSET_IMAGES.vegetables,
-      imageAlt: `${form.name} from ${form.location}`,
-    };
-    setProducts((prev) => [newProduct, ...prev]);
-    setSellerDraftName('');
+  const editProduct = async (productId, payload) => {
+    const res = await apiUpdateMarketplaceProduct(productId, payload);
+    await refreshAll();
+    showToast(language === 'te' ? 'జాబితా నవీకరించబడింది' : 'Listing updated');
+    return res.product;
+  };
+
+  const placeMarketplaceOrder = async (payload) => {
+    const res = await apiCreateMarketplaceOrder(payload);
+    await refreshAll();
     showToast(
       language === 'te'
-        ? `"${newProduct.nameTelugu}" జాబితాలో చేర్చబడింది!`
-        : `"${newProduct.name}" published to village market!`
+        ? `కొనుగోలు అభ్యర్థన #${res.order.id} పంపబడింది`
+        : `Purchase request ${res.order.id} sent to seller`
     );
+    return res.order;
   };
 
-  // Seller: Update Product
-  const updateSellerProduct = (productId, updates) => {
-    setProducts((prev) =>
-      prev.map((item) => (item.id === productId ? { ...item, ...updates } : item))
-    );
-    showToast(language === 'te' ? 'ఉత్పత్తి వివరాలు నవీకరించబడ్డాయి.' : 'Product listing updated.');
+  const changeMarketplaceOrderStatus = async (orderId, status) => {
+    const res = await apiUpdateMarketplaceOrderStatus(orderId, status);
+    await refreshAll();
+    showToast(`Order ${orderId}: ${t.status[status] || status}`);
+    return res.order;
   };
 
-  // Driver: Select Voluntary Route & Save to History
-  const selectDriverRoute = (origin, destination) => {
-    const cleanOrigin = origin.trim();
-    const cleanDest = destination.trim();
-    setDriverRoute({ origin: cleanOrigin, destination: cleanDest });
-    if (cleanOrigin && cleanDest) {
-      setRouteHistory((prev) => {
-        const filtered = prev.filter(
-          (r) =>
-            !(
-              r.origin.toLowerCase() === cleanOrigin.toLowerCase() &&
-              r.destination.toLowerCase() === cleanDest.toLowerCase()
-            )
-        );
-        return [
-          { id: Date.now(), origin: cleanOrigin, destination: cleanDest, lastUsed: 'Just now' },
-          ...filtered,
-        ].slice(0, 6);
+  // Shopping Assistance actions
+  const submitShoppingRequest = async (payload) => {
+    const res = await apiCreateShoppingRequest(payload);
+    await refreshAll();
+    showToast(
+      language === 'te'
+        ? `షాపింగ్ అభ్యర్థన ${res.request.id} సమర్పించబడింది`
+        : `Shopping request ${res.request.id} submitted`
+    );
+    return res.request;
+  };
+
+  const logShoppingItems = async (requestId, items) => {
+    const res = await apiUpdateShoppingItems(requestId, items);
+    await refreshAll();
+    showToast(
+      res.request.status === 'APPROVAL_NEEDED'
+        ? 'Customer approval requested for price / item change'
+        : 'Shopping list items updated'
+    );
+    return res.request;
+  };
+
+  const respondShoppingApproval = async (requestId, decision) => {
+    const res = await apiSubmitShoppingApproval(requestId, decision);
+    await refreshAll();
+    showToast(
+      decision === 'APPROVED'
+        ? 'Changes approved — driver can proceed to purchase'
+        : 'Shopping request cancelled'
+    );
+    return res.request;
+  };
+
+  const changeShoppingStatus = async (requestId, status) => {
+    const res = await apiUpdateShoppingStatus(requestId, status);
+    await refreshAll();
+    showToast(`Shopping ${requestId}: ${t.status[status] || status}`);
+    return res.request;
+  };
+
+  // Independent Parcel Transport actions
+  const submitParcelRequest = async (payload) => {
+    const res = await apiCreateParcelRequest(payload);
+    await refreshAll();
+    showToast(
+      language === 'te'
+        ? `పార్సెల్ అభ్యర్థన ${res.parcel.id} పంపబడింది`
+        : `Parcel ${res.parcel.id} submitted for driver pickup`
+    );
+    return res.parcel;
+  };
+
+  const changeParcelStatus = async (parcelId, status) => {
+    const res = await apiUpdateParcelStatus(parcelId, status);
+    await refreshAll();
+    showToast(`Parcel ${parcelId}: ${t.status[status] || status}`);
+    return res.parcel;
+  };
+
+  // Driver Route Network actions
+  const applyDriverRoute = async (routePayload) => {
+    const nextFilter = {
+      origin: (routePayload.originLocation || '').trim(),
+      destination: (routePayload.destinationLocation || '').trim(),
+      serviceType: routePayload.serviceType || driverRouteFilter.serviceType || 'ALL',
+      includeAll: Boolean(routePayload.includeAll ?? driverRouteFilter.includeAll),
+    };
+    setDriverRouteFilter(nextFilter);
+    if (nextFilter.origin && nextFilter.destination) {
+      await apiSaveDriverRoute({
+        originLocation: nextFilter.origin,
+        destinationLocation: nextFilter.destination,
+        vehicleType: routePayload.vehicleType || 'Cargo Auto',
+        notes: routePayload.notes || '',
       });
     }
-  };
-
-  // Driver: Update Request Status (Accept / Reject / In Transit / Delivered)
-  const updateRequestStatus = (requestId, nextStatus) => {
-    setRequests((prev) =>
-      prev.map((req) =>
-        req.id === requestId
-          ? {
-              ...req,
-              status: nextStatus,
-              driverName: nextStatus === 'ACCEPTED' ? userProfile.name : req.driverName,
-            }
-          : req
-      )
+    await refreshAll(nextFilter);
+    showToast(
+      nextFilter.origin || nextFilter.destination
+        ? `Route updated: ${nextFilter.origin || 'Any'} → ${nextFilter.destination || 'Any'}`
+        : 'Showing all open requests'
     );
-    const label = t.status[nextStatus] || nextStatus;
-    showToast(`Request #${requestId}: ${label}`);
   };
 
-  // AI-ready structured command executor
-  const executeStructuredCommand = async (command) => {
-    if (!command || typeof command !== 'object') return;
-    if (command.intent === 'SEARCH_PRODUCT') {
-      setBuyerSearchQuery(command.product || '');
-      setBuyerCategory('all');
-      if (command.buyer_location?.village) {
-        applyBuyerLocation(command.buyer_location, false);
-      }
-      navigateTo('buyer');
-      if (command.product) {
-        await performVoiceSearch({
-          product: command.product,
-          buyerLocation: command.buyer_location || activeBuyerLocation,
-        });
-      }
-    }
+  const claimDriverRequest = async (serviceType, referenceId) => {
+    const res = await apiAcceptDriverRequest(serviceType, referenceId);
+    await refreshAll();
+    showToast(`Accepted ${serviceType.toLowerCase()} request ${referenceId}`);
+    return res;
   };
 
-  // Execute parsed voice command
+  const skipDriverRequest = async (serviceType, referenceId) => {
+    await apiRejectDriverRequest(serviceType, referenceId);
+    await refreshAll();
+    showToast(`Skipped ${referenceId}`);
+  };
+
+  // Voice Intent Executor
   const executeVoiceIntent = async (intent) => {
     if (!intent) return;
-    if (intent.structuredCommand) {
-      await executeStructuredCommand(intent.structuredCommand);
-      return;
-    }
     switch (intent.type) {
-      case 'SEARCH_PRODUCTS':
-        setBuyerSearchQuery(intent.payload.query || '');
-        setBuyerCategory('all');
-        navigateTo('buyer');
-        if (intent.payload.query) {
-          await performVoiceSearch({
-            product: intent.payload.query,
-            buyerLocation: activeBuyerLocation,
-          });
-        }
+      case 'NAVIGATE_BACK':
+        goBack();
+        break;
+      case 'NAVIGATE':
+        navigateTo(intent.payload.page, {
+          marketplaceTab: intent.payload.tab,
+          shoppingTab: intent.payload.shoppingTab,
+        });
         break;
       case 'SET_ROUTE':
-        selectDriverRoute(intent.payload.origin, intent.payload.destination);
-        navigateTo('driver');
-        break;
-      case 'VIEW_ACCEPTED_DELIVERIES':
-      case 'VIEW_DRIVER_REQUESTS':
+        await applyDriverRoute({
+          originLocation: intent.payload.origin || '',
+          destinationLocation: intent.payload.destination || '',
+        });
         navigateTo('driver');
         break;
       case 'PREFILL_ADD_PRODUCT':
         setSellerDraftName(intent.payload.name || '');
-        navigateTo('seller');
+        navigateTo('marketplace', { marketplaceTab: 'seller' });
         break;
       case 'UPDATE_SELLER_QTY': {
-        const firstSellerProduct = products.find((p) => p.sellerId === 1);
-        if (firstSellerProduct) {
-          updateSellerProduct(firstSellerProduct.id, { availableQty: intent.payload.quantity });
+        const mine = products.find((p) => p.sellerId === actorId);
+        if (mine) {
+          await editProduct(mine.id, { quantity: intent.payload.quantity });
         }
-        navigateTo('seller');
+        navigateTo('marketplace', { marketplaceTab: 'seller' });
         break;
       }
-      case 'VIEW_SELLER_PRODUCTS':
-        navigateTo('seller');
+      case 'SEARCH_PRODUCTS':
+        setBuyerSearchQuery(intent.payload.query || '');
+        setBuyerCategory('All');
+        navigateTo('marketplace', { marketplaceTab: 'buyer' });
         break;
       default:
-        navigateTo('buyer');
+        break;
     }
   };
 
@@ -389,38 +468,57 @@ export function AppProvider({ children }) {
         toggleLanguage,
         t,
         activePage,
+        navHistory,
         navigateTo,
+        goBack,
+        goHome,
+        marketplaceTab,
+        setMarketplaceTab,
+        shoppingTab,
+        setShoppingTab,
+        actorId,
+        profiles,
+        switchParticipant,
         userProfile,
-        setUserProfile,
-        sellers,
+        firebaseUser,
+        signInWithGoogle,
+        signOutFirebase,
+        saveProfile,
+        addAddress,
         products,
-        requests,
-        routeHistory,
+        marketplaceOrders,
+        shoppingRequests,
+        parcelRequests,
+        driverRoutes,
+        driverDiscoverList,
+        driverAssignments,
+        activitySummary,
+        buyerLocation,
+        setBuyerLocation,
         buyerSearchQuery,
         setBuyerSearchQuery,
         buyerCategory,
         setBuyerCategory,
-        driverRoute,
-        selectDriverRoute,
         sellerDraftName,
         setSellerDraftName,
-        sellerLocation,
-        updateSellerLocation,
-        activeBuyerLocation,
-        applyBuyerLocation,
-        buyerSavedAddresses,
-        addBuyerAddress,
-        setDefaultBuyerAddress,
-        createDeliveryRequest,
-        addSellerProduct,
-        updateSellerProduct,
-        updateRequestStatus,
+        driverRouteFilter,
+        setDriverRouteFilter,
+        publishProduct,
+        editProduct,
+        placeMarketplaceOrder,
+        changeMarketplaceOrderStatus,
+        submitShoppingRequest,
+        logShoppingItems,
+        respondShoppingApproval,
+        changeShoppingStatus,
+        submitParcelRequest,
+        changeParcelStatus,
+        applyDriverRoute,
+        claimDriverRequest,
+        skipDriverRequest,
         executeVoiceIntent,
-        executeStructuredCommand,
-        performVoiceSearch,
-        searchResults,
-        searchLoading,
-        searchError,
+        refreshAll,
+        loading,
         toast,
         showToast,
       }}

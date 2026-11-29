@@ -103,7 +103,9 @@ export function locationToString(loc) {
  */
 export function locationToFullLabel(loc) {
   if (!loc) return '';
-  return [loc.village, loc.mandal, loc.district, loc.state].filter(Boolean).join(', ');
+  return [loc.village, loc.mandal, loc.district, loc.state]
+    .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx)
+    .join(', ');
 }
 
 /** Empty/blank location object constant */

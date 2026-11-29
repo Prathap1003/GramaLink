@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public participant display profile for GramaLink without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "village": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mandal": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "te"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "village", "state", "preferredLanguage", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Owner-only private contact details and addresses.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "phone", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Marketplace listing across agricultural, hardware, household, electronics, textiles, and local commerce.",
+      "type": "object",
+      "properties": {
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "titleTelugu": { "type": "string", "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "price": { "type": "number" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "village": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mandal": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isAvailable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerUid", "sellerName", "title", "category", "price", "quantity", "unit", "village", "state", "isAvailable", "createdAt", "updatedAt"]
+    },
+    "MarketplaceOrder": {
+      "title": "MarketplaceOrder",
+      "description": "Purchase request created by a buyer for a specific marketplace seller product.",
+      "type": "object",
+      "properties": {
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "unitPrice": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "pickupLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dropLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "READY_FOR_PICKUP", "IN_TRANSIT", "DELIVERED"] },
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerUid", "buyerName", "sellerUid", "sellerName", "productId", "productTitle", "quantity", "unit", "unitPrice", "totalPrice", "pickupLocation", "dropLocation", "status", "createdAt", "updatedAt"]
+    },
+    "ShoppingRequest": {
+      "title": "ShoppingRequest",
+      "description": "Customer shopping assistance requirement fulfilled by a driver from local shops.",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "shoppingLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "deliveryLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "budgetCeiling": { "type": "number" },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "allowSubstitutions": { "type": "boolean" },
+        "approvalStatus": { "type": "string", "enum": ["NONE", "APPROVAL_NEEDED", "APPROVED", "DECLINED"] },
+        "actualTotal": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "SHOPPING", "APPROVAL_NEEDED", "PURCHASED", "IN_TRANSIT", "DELIVERED", "CANCELLED"] },
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "customerName", "title", "shoppingLocation", "deliveryLocation", "allowSubstitutions", "approvalStatus", "status", "createdAt", "updatedAt"]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "Individual line item inside a shopping assistance request subcollection.",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "status": { "type": "string", "enum": ["PENDING", "FOUND", "UNAVAILABLE", "SUBSTITUTE_PROPOSED", "APPROVED"] },
+        "actualPrice": { "type": "number" },
+        "note": { "type": "string", "maxLength": 250 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerUid", "name", "quantity", "unit", "status", "createdAt", "updatedAt"]
+    },
+    "ParcelRequest": {
+      "title": "ParcelRequest",
+      "description": "Independent peer-to-peer parcel transportation request requiring no buyer or seller role.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "parcelName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "description": { "type": "string", "maxLength": 400 },
+        "size": { "type": "string", "enum": ["SMALL", "MEDIUM", "LARGE", "BULK"] },
+        "weightKg": { "type": "number" },
+        "handlingNotes": { "type": "string", "maxLength": 300 },
+        "pickupLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "destinationLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "receiverName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "receiverPhone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "PICKED_UP", "IN_TRANSIT", "DELIVERED", "CANCELLED"] },
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "parcelName", "size", "weightKg", "pickupLocation", "destinationLocation", "receiverName", "receiverPhone", "status", "createdAt", "updatedAt"]
+    },
+    "DriverRoute": {
+      "title": "DriverRoute",
+      "description": "Voluntary travel corridor declared by a driver.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "originLocation": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "destinationLocation": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "vehicleType": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 250 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "driverName", "originLocation", "destinationLocation", "createdAt"]
+    },
+    "DriverAssignment": {
+      "title": "DriverAssignment",
+      "description": "Atomic lock preventing two drivers from accepting the same active request across services.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "serviceType": { "type": "string", "enum": ["MARKETPLACE", "SHOPPING", "PARCEL"] },
+        "referenceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["ACCEPTED", "IN_TRANSIT", "DELIVERED", "RELEASED"] },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "driverName", "serviceType", "referenceId", "ownerUid", "status", "acceptedAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public participant location and name profile."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-restricted PII (phone, email)."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Marketplace listings across broad rural commerce categories."
+    },
+    "/marketplaceOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/MarketplaceOrder" },
+      "description": "Buyer-to-seller marketplace purchase requests."
+    },
+    "/shoppingRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ShoppingRequest" },
+      "description": "Shopping assistance requests fulfilled by drivers."
+    },
+    "/shoppingRequests/{requestId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Itemized shopping list entries for a shopping assistance request."
+    },
+    "/parcelRequests/{parcelId}": {
+      "schema": { "$ref": "#/entities/ParcelRequest" },
+      "description": "Independent peer-to-peer parcel transportation requests."
+    },
+    "/driverRoutes/{routeId}": {
+      "schema": { "$ref": "#/entities/DriverRoute" },
+      "description": "Voluntary travel routes declared by drivers."
+    },
+    "/driverAssignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/DriverAssignment" },
+      "description": "Unique single-driver claim records keyed by serviceType_referenceId."
+    }
+  }
+}

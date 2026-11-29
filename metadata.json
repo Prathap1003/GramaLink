@@ -1,0 +1,7 @@
+{
+  "name": "GramaLink",
+  "description": "GramaLink — Your Village. Your Market. Your Voice. Voice-first rural marketplace connecting village buyers, farmers, and local drivers.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

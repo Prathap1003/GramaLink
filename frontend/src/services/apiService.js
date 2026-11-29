@@ -1,161 +1,141 @@
-/**
- * GramaLink — Centralized API Service
- * Calls the Express backend at /api routes.
- * All endpoints use relative paths (proxied through Vite or consumed via fetch).
- * 
- * NOTE: In production, configure Vite proxy or use absolute URLs matching
- * the deployed backend host (e.g., http://localhost:5000/api).
- */
-
 const BASE_API = '/api';
 
-// Helper: parse JSON response, throw on error
+let activeActorId = 'user_suresh';
+
+export function setActiveActorId(userId) {
+  if (userId) activeActorId = userId;
+}
+
+export function getActiveActorId() {
+  return activeActorId;
+}
+
 async function fetchApi(path, options = {}) {
   const url = `${BASE_API}${path}`;
   const response = await fetch(url, {
-    credentials: 'include', // send cookies/auth headers
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
+      'x-user-id': activeActorId,
       ...(options.headers || {}),
     },
     ...options,
   });
 
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const errData = await response.text().catch(() => 'Unknown error');
-    throw new Error(`API ${response.status}: ${errData}`);
+    const message = data?.message || `Request failed (${response.status})`;
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
-
-  return response.json();
+  return data;
 }
 
-/**
- --- PRODUCT SEARCH ---
-*/
+// 1. Users & Profiles
+export const listUserProfiles = () => fetchApi('/users/profiles');
+export const getCurrentUser = () => fetchApi('/users/current');
+export const updateCurrentUser = (payload) =>
+  fetchApi('/users/current', { method: 'PUT', body: JSON.stringify(payload) });
+export const addUserAddress = (payload) =>
+  fetchApi('/users/addresses', { method: 'POST', body: JSON.stringify(payload) });
 
-/** Search products by query and optional location filters.
- *  Parameters from query string: q, category, state, district, mandal, village
- *  See: GET /api/products/search
- */
-export async function searchProducts(
-  { query, category, state, district, mandal, village } = {}
-) {
+// 2. Marketplace
+export const fetchMarketplaceProducts = (filters = {}) => {
   const params = new URLSearchParams();
-  if (query) params.append('q', query);
-  if (category) params.append('category', category);
-  if (state) params.append('state', state);
-  if (district) params.append('district', district);
-  if (mandal) params.append('mandal', mandal);
-  if (village) params.append('village', village);
-
-  const path = `/products/search${params.toString() ? '?' + params.toString() : ''}`;
-  return fetchApi(path);
-}
-
-/** List all products, optionally filtered by category. */
-export async function listProducts({ category } = {}) {
-  const params = new URLSearchParams();
-  if (category) params.append('category', category);
-  const path = `/products${params.toString() ? '?' + params.toString() : ''}`;
-  return fetchApi(path);
-}
-
-/** Build the AI-ready structured search command payload.
- *  Matches the format expected by backend `buildSearchCommand` logic.
- *  Used by voice commands and structured command execution.
- */
-export function buildSearchCommand({ product = '', buyerLocation = null }) {
-  return {
-    intent: 'SEARCH_PRODUCT',
-    product: product.trim(),
-    buyer_location: buyerLocation
-      ? {
-          state: buyerLocation.state || '',
-          district: buyerLocation.district || '',
-          mandal: buyerLocation.mandal || '',
-          village: buyerLocation.village || '',
-        }
-      : null,
-  };
-}
-
-/**
- --- SELLER: PRODUCT MANAGEMENT ---
-*/
-
-/** Add a new product (seller). */
-export async function addSellerProduct({ name, nameTelugu, category, price, availableQty, location }) {
-  return fetchApi('/seller/products', {
-    method: 'POST',
-    body: JSON.stringify({ name, nameTelugu, category, price: Number(price), availableQty: Number(availableQty), location }),
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v) params.append(k, String(v));
   });
-}
+  const qs = params.toString();
+  return fetchApi(`/marketplace/products${qs ? `?${qs}` : ''}`);
+};
 
-/** Update a product by ID. */
-export async function updateSellerProduct(productId, updates) {
-  return fetchApi(`/seller/products/${productId}`, {
-    method: 'PUT',
-    body: JSON.stringify(updates),
-  });
-}
+export const createMarketplaceProduct = (payload) =>
+  fetchApi('/marketplace/products', { method: 'POST', body: JSON.stringify(payload) });
 
-/**
- --- DELIVERY REQUESTS ---
-*/
+export const updateMarketplaceProduct = (productId, payload) =>
+  fetchApi(`/marketplace/products/${productId}`, { method: 'PUT', body: JSON.stringify(payload) });
 
-/** Create a new delivery request.
- *  Body: { productId, quantity, dropLocation, notes? }
- */
-export async function createDeliveryRequest({ productId, quantity, dropLocation, notes } = {}) {
-  return fetchApi('/delivery-requests', {
-    method: 'POST',
-    body: JSON.stringify({ productId, quantity: Number(quantity), dropLocation, notes: notes || '' }),
-  });
-}
+export const fetchMarketplaceOrders = (role = 'all') =>
+  fetchApi(`/marketplace/orders?role=${encodeURIComponent(role)}`);
 
-/** List delivery requests, optionally filtered by status. */
-export async function listDeliveryRequests({ status } = {}) {
-  const params = new URLSearchParams();
-  if (status) params.append('status', status);
-  const path = `/delivery-requests${params.toString() ? '?' + params.toString() : ''}`;
-  return fetchApi(path);
-}
+export const createMarketplaceOrder = (payload) =>
+  fetchApi('/marketplace/orders', { method: 'POST', body: JSON.stringify(payload) });
 
-/** Update a delivery request status.
- *  Valid statuses: 'PENDING', 'ACCEPTED', 'IN_TRANSIT', 'DELIVERED'
- */
-export async function updateRequestStatusApi({ requestId, status }) {
-  return fetchApi(`/delivery-requests/${requestId}/status`, {
+export const updateMarketplaceOrderStatus = (orderId, status) =>
+  fetchApi(`/marketplace/orders/${orderId}/status`, {
     method: 'PUT',
     body: JSON.stringify({ status }),
   });
-}
 
-/**
- --- DRIVER ROUTES ---
-*/
+// 3. Shopping Assistance
+export const fetchShoppingRequests = (scope = 'mine') =>
+  fetchApi(`/shopping/requests?scope=${encodeURIComponent(scope)}`);
 
-/** Save a driver route. */
-export async function saveDriverRoute({ origin, destination }) {
-  return fetchApi('/driver/routes/save', {
-    method: 'POST',
-    body: JSON.stringify({ origin, destination }),
+export const createShoppingRequest = (payload) =>
+  fetchApi('/shopping/requests', { method: 'POST', body: JSON.stringify(payload) });
+
+export const updateShoppingItems = (requestId, items) =>
+  fetchApi(`/shopping/requests/${requestId}/items`, {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
   });
-}
 
-/** List driver route history (last 10 routes). */
-export async function listDriverRoutesHistory() {
-  return fetchApi('/driver/routes/history');
-}
+export const submitShoppingApproval = (requestId, decision) =>
+  fetchApi(`/shopping/requests/${requestId}/approval`, {
+    method: 'PUT',
+    body: JSON.stringify({ decision }),
+  });
 
-/**
- --- HEALTH CHECK ---
-*/
+export const updateShoppingStatus = (requestId, status) =>
+  fetchApi(`/shopping/requests/${requestId}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ status }),
+  });
 
-/** Check if the backend is running. */
-export async function checkHealth() {
-  return fetchApi('/health');
-}
+// 4. Independent Parcel Transportation
+export const fetchParcelRequests = (scope = 'mine') =>
+  fetchApi(`/transport/parcels?scope=${encodeURIComponent(scope)}`);
 
-/** Default export for convenience. */
-export default { searchProducts, listProducts, addSellerProduct, updateSellerProduct, createDeliveryRequest, listDeliveryRequests, updateRequestStatusApi, saveDriverRoute, listDriverRoutesHistory, checkHealth, buildSearchCommand };
+export const createParcelRequest = (payload) =>
+  fetchApi('/transport/parcels', { method: 'POST', body: JSON.stringify(payload) });
+
+export const updateParcelStatus = (parcelId, status) =>
+  fetchApi(`/transport/parcels/${parcelId}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ status }),
+  });
+
+// 5. Driver Route Network & Atomic Claims
+export const fetchDriverRoutes = (all = false) =>
+  fetchApi(`/driver/routes${all ? '?all=true' : ''}`);
+
+export const saveDriverRoute = (payload) =>
+  fetchApi('/driver/routes', { method: 'POST', body: JSON.stringify(payload) });
+
+export const discoverDriverRequests = ({ origin = '', destination = '', serviceType = 'ALL', includeAll = false } = {}) => {
+  const params = new URLSearchParams();
+  if (origin) params.append('origin', origin);
+  if (destination) params.append('destination', destination);
+  if (serviceType) params.append('serviceType', serviceType);
+  if (includeAll) params.append('includeAll', 'true');
+  return fetchApi(`/driver/discover?${params.toString()}`);
+};
+
+export const fetchDriverAssignments = () => fetchApi('/driver/assignments');
+
+export const acceptDriverRequest = (serviceType, referenceId) =>
+  fetchApi('/driver/assignments/accept', {
+    method: 'POST',
+    body: JSON.stringify({ serviceType, referenceId }),
+  });
+
+export const rejectDriverRequest = (serviceType, referenceId) =>
+  fetchApi('/driver/assignments/reject', {
+    method: 'POST',
+    body: JSON.stringify({ serviceType, referenceId }),
+  });
+
+// 6. Activity
+export const fetchActivitySummary = () => fetchApi('/activity');
+export const checkHealth = () => fetchApi('/health');

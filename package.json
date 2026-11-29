@@ -1,0 +1,22 @@
+{
+  "name": "gramalink",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run build:frontend && PORT=3000 node backend/src/server.js",
+    "build:frontend": "npm --workspace=frontend run build",
+    "build": "npm run build:frontend",
+    "start": "PORT=3000 node backend/src/server.js",
+    "lint": "npm --workspace=frontend run lint"
+  },
+  "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "eslint": "^10.16.0",
+    "firebase": "^13.4.0",
+    "tesseract.js": "^7.0.0"
+  }
+}

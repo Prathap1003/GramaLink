@@ -3,14 +3,22 @@ const { z } = require('zod');
 
 dotenv.config();
 
+const resolvedPort =
+  process.env.DEFAULT_APP_PORT ||
+  (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT ? process.env.PORT : undefined) ||
+  3000;
+
 const envSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(5000),
+  PORT: z.coerce.number().int().positive().default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  CORS_ORIGIN: z.string().default('*'),
+  DATABASE_URL: z.string().optional().default(''),
 });
 
-const parsed = envSchema.safeParse(process.env);
+const parsed = envSchema.safeParse({
+  ...process.env,
+  PORT: resolvedPort,
+});
 
 if (!parsed.success) {
   console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);

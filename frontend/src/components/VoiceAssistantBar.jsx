@@ -1,8 +1,9 @@
 import { Mic, MicOff, Send, Volume2 } from 'lucide-react';
-import { useRef, useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   createSpeechRecognizer,
+  getSpeechErrorMessage,
   isSpeechRecognitionSupported,
   parseVoiceCommand,
   speakText,
@@ -10,36 +11,49 @@ import {
 import Modal from './Modal';
 import './VoiceAssistantBar.css';
 
-export default function VoiceAssistantBar({ examples = [] }) {
-  const { language, toggleLanguage, t, executeVoiceIntent, searchLoading, searchError, searchResults } = useApp();
+export default function VoiceAssistantBar({ examples = [], onTranscribe }) {
+  const { activePage, language, toggleLanguage, t, executeVoiceIntent } = useApp();
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [fallbackInput, setFallbackInput] = useState('');
   const [speechError, setSpeechError] = useState('');
   const [pendingIntent, setPendingIntent] = useState(null);
-  const [voiceSearchLoading, setVoiceSearchLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
   const recognizerRef = useRef(null);
 
-  // Speak back voice search results when they arrive
   useEffect(() => {
-    if (!voiceSearchLoading && searchLoading === false && searchResults.length > 0 && !searchError) {
-      const count = searchResults.length;
-      const firstProduct = searchResults[0]?.product_name || searchResults[0]?.name || 'products';
-      const msg =
-        language === 'te'
-          ? `ప్రోডక్ట్ "${firstProduct}" కోసం ${count} ఉత్పత్తులు దొరికాయి`
-          : `Found ${count} products for "${firstProduct}"`;
-      speakText(msg, language === 'te' ? 'te-IN' : 'en-IN');
-    }
-  }, [searchLoading, searchResults, searchError, voiceSearchLoading, language]);
+    return () => {
+      if (recognizerRef.current) {
+        try {
+          recognizerRef.current.abort();
+        } catch {
+          // Ignore cleanup errors
+        }
+        recognizerRef.current = null;
+      }
+    };
+  }, []);
 
   const supported = isSpeechRecognitionSupported();
 
   const handleCommandText = (rawText) => {
-    const clean = rawText.trim();
+    const clean = String(rawText || '').trim();
     if (!clean) return;
+    setSpeechError('');
     setTranscript(clean);
-    const intent = parseVoiceCommand(clean);
+    if (onTranscribe) onTranscribe(clean);
+
+    const intent = parseVoiceCommand(clean, { activePage, language });
+    if (intent.type === 'CLARIFY') {
+      const msg =
+        language === 'te'
+          ? 'దయచేసి వస్తువు, షాపింగ్ జాబితా, పార్సెల్ లేదా రూట్ పేరును స్పష్టంగా చెప్పండి.'
+          : 'Please specify a product, shopping list, parcel, or travel route.';
+      setSpeechError(msg);
+      speakText(msg, language === 'te' ? 'te-IN' : 'en-IN');
+      return;
+    }
+
     setPendingIntent({ ...intent, rawText: clean });
     speakText(
       language === 'te' ? `మీరు ${clean} అని చెప్పారు` : intent.summary,
@@ -55,24 +69,26 @@ export default function VoiceAssistantBar({ examples = [] }) {
       return;
     }
 
-    if (!supported) {
+    if (!isSpeechRecognitionSupported()) {
       setSpeechError(t.voice.unsupported);
       return;
     }
 
     const recognizer = createSpeechRecognizer({
       lang: language === 'te' ? 'te-IN' : 'en-IN',
+      interimResults: true,
+      onInterim: (partialText) => {
+        setFallbackInput(partialText);
+        if (onTranscribe) onTranscribe(partialText);
+      },
       onResult: (text) => {
+        setIsListening(false);
         setFallbackInput(text);
         handleCommandText(text);
       },
       onError: (err) => {
         setIsListening(false);
-        setSpeechError(
-          err === 'not-allowed'
-            ? 'Microphone permission was denied. You can type your command below.'
-            : 'Could not hear clearly. Please try again or type below.'
-        );
+        setSpeechError(getSpeechErrorMessage(err, language));
       },
       onEnd: () => {
         setIsListening(false);
@@ -82,7 +98,12 @@ export default function VoiceAssistantBar({ examples = [] }) {
     if (recognizer) {
       recognizerRef.current = recognizer;
       setIsListening(true);
-      recognizer.start();
+      try {
+        recognizer.start();
+      } catch {
+        setIsListening(false);
+        setSpeechError(getSpeechErrorMessage('speech_error', language));
+      }
     }
   };
 
@@ -93,61 +114,54 @@ export default function VoiceAssistantBar({ examples = [] }) {
   };
 
   const confirmIntent = async () => {
-    if (pendingIntent) {
-      // If the intent is unclear (empty query for search), ask user to repeat
-      if (
-        pendingIntent.type === 'SEARCH_PRODUCTS' &&
-        !pendingIntent.payload?.query
-      ) {
-        setSpeechError(
-          language === 'te'
-            ? 'మీరు ఏ పదార్థం కోసం చూస్తున్నారో చెప్పండి'
-            : 'Please specify what product you want to search for.'
-        );
-        setPendingIntent(null);
-        return;
-      }
-      setVoiceSearchLoading(true);
-      try {
-        await executeVoiceIntent(pendingIntent);
-      } catch (err) {
-        setSpeechError(err.message || 'Voice search failed. Please try again.');
-      } finally {
-        setVoiceSearchLoading(false);
-        setPendingIntent(null);
-      }
+    if (!pendingIntent) return;
+    setBusy(true);
+    try {
+      await executeVoiceIntent(pendingIntent);
+      setPendingIntent(null);
+    } catch (err) {
+      setSpeechError(err.message || 'Could not complete voice command.');
+    } finally {
+      setBusy(false);
     }
   };
 
   const defaultExamples =
     examples.length > 0
       ? examples
-      : [
-          'నాకు టమాటాలు కావాలి',
-          'Find nearby vegetable sellers',
-          'My route is Kurnool to Nandyal',
-          'Add tomatoes',
-        ];
+      : language === 'te'
+        ? [
+            'బియ్యం కావాలి',
+            'పార్సెల్ పంపాలి',
+            'షాపింగ్ సహాయం',
+            'Mangalagiri to Tenali',
+          ]
+        : [
+            'Open marketplace',
+            'I want to send a parcel',
+            'I need someone to buy these items',
+            'Show drivers travelling to Tenali',
+          ];
 
   return (
-    <section className="voice-card" aria-label="Voice Command Interface">
-      <div className="voice-header">
-        <div className="voice-title-wrap">
-          <Volume2 size={20} color="var(--color-agri)" />
-          <h2 className="voice-title">{t.voice.title}</h2>
+    <section className="voice-bar" aria-label="Voice Command Bar">
+      <div className="voice-bar__top">
+        <div className="voice-bar__heading">
+          <Volume2 size={18} color="var(--accent-teal)" />
+          <h2 className="voice-bar__title">{t.voice.title}</h2>
         </div>
 
-        <div className="lang-switch" role="group" aria-label="Voice Language">
+        <div className="segmented-bar" role="group" aria-label="Voice & Display Language">
           <button
             type="button"
-            className={`lang-btn ${language === 'te' ? 'active' : ''}`}
+            className={`segmented-btn ${language === 'te' ? 'active' : ''}`}
             onClick={() => toggleLanguage('te')}
           >
             తెలుగు (te-IN)
           </button>
           <button
             type="button"
-            className={`lang-btn ${language === 'en' ? 'active' : ''}`}
+            className={`segmented-btn ${language === 'en' ? 'active' : ''}`}
             onClick={() => toggleLanguage('en')}
           >
             English (en-IN)
@@ -155,72 +169,72 @@ export default function VoiceAssistantBar({ examples = [] }) {
         </div>
       </div>
 
-      <div className="voice-controls-row">
+      <div className="voice-bar__controls">
         <button
           type="button"
-          className={`mic-btn ${isListening ? 'listening voice-listening-ring' : ''}`}
+          className={`btn ${isListening ? 'btn-danger' : 'btn-teal'}`}
+          aria-pressed={isListening}
           onClick={toggleListening}
         >
-          {isListening ? <MicOff size={22} /> : <Mic size={22} />}
-          <span>{isListening ? t.voice.listening : t.voice.tapToSpeak}</span>
+          {isListening ? <MicOff size={18} /> : <Mic size={18} />}
+          <span>{isListening ? t.voice.stopRecording : t.voice.startRecording}</span>
         </button>
 
-        <form className="voice-fallback-form" onSubmit={handleFallbackSubmit}>
-          <label htmlFor="voice-text-fallback" className="sr-only">
+        <form className="voice-bar__form" onSubmit={handleFallbackSubmit}>
+          <label htmlFor="global-voice-input" className="sr-only">
             {t.voice.placeholder}
           </label>
           <input
-            id="voice-text-fallback"
-            type="text"
+            id="global-voice-input"
+            type="search"
             className="input"
             value={fallbackInput}
             onChange={(e) => setFallbackInput(e.target.value)}
             placeholder={t.voice.placeholder}
           />
-          <button type="submit" className="btn btn-primary">
-            <Send size={17} />
+          <button type="submit" className="btn btn-ink">
+            <Send size={16} />
             <span>{t.voice.runCommand}</span>
           </button>
         </form>
       </div>
 
-      {!supported && !speechError && (
-        <p style={{ margin: '10px 0 0', fontSize: '0.85rem', color: 'var(--color-brown)' }}>
-          {t.voice.unsupported}
+      {isListening && (
+        <p className="voice-bar__status" role="status" aria-live="polite">
+          {t.voice.recordingStatus}
         </p>
       )}
 
+      {!supported && !speechError && (
+        <p className="voice-bar__hint">{t.voice.unsupported}</p>
+      )}
+
       {speechError && (
-        <p className="error-text" style={{ marginTop: '10px' }}>
+        <p className="error-text" style={{ marginTop: '8px' }}>
           {speechError}
         </p>
       )}
 
-      {transcript && (
-        <div className="voice-transcript-box">
-          <span>
-            <strong>{t.voice.recognizedLabel}</strong> “{transcript}”
-          </span>
-        </div>
-      )}
-
-      <div className="voice-examples">
-        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-brown)' }}>
-          {t.voice.examplesTitle}
-        </span>
+      <div className="voice-bar__examples">
+        <span className="voice-bar__examples-label">{t.voice.examplesTitle}</span>
         {defaultExamples.map((ex) => (
           <button
             key={ex}
             type="button"
-            className="voice-chip"
+            className="voice-shortcut-btn"
             onClick={() => {
               setFallbackInput(ex);
               handleCommandText(ex);
             }}
           >
-            “{ex}”
+            {ex}
           </button>
         ))}
+        {transcript && (
+          <span className="voice-bar__heard">
+            {t.voice.recognizedLabel}: “{transcript}”
+          </span>
+        )}
       </div>
 
       <Modal
@@ -230,17 +244,17 @@ export default function VoiceAssistantBar({ examples = [] }) {
       >
         {pendingIntent && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <p style={{ margin: 0, color: 'var(--color-muted)' }}>
-              <strong>{t.voice.recognizedLabel}</strong> “{pendingIntent.rawText}”
+            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
+              <strong>{t.voice.recognizedLabel}:</strong> “{pendingIntent.rawText}”
             </p>
             <div
               style={{
                 padding: '12px 14px',
                 borderRadius: 'var(--radius-md)',
-                backgroundColor: 'var(--color-mint-soft)',
-                border: '1px solid var(--color-mint-border)',
+                backgroundColor: 'var(--accent-teal-soft)',
+                border: '1px solid #99D5C9',
                 fontWeight: 600,
-                color: 'var(--color-forest)',
+                color: 'var(--bg-ink)',
               }}
             >
               {pendingIntent.summary}
@@ -253,7 +267,12 @@ export default function VoiceAssistantBar({ examples = [] }) {
               >
                 {t.voice.cancel}
               </button>
-              <button type="button" className="btn btn-primary" onClick={confirmIntent}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={confirmIntent}
+              >
                 {t.voice.confirm}
               </button>
             </div>

@@ -1,123 +1,100 @@
-import { MapPin, Navigation, Package, Phone, Truck, UserCheck } from 'lucide-react';
+import { PackageCheck, Phone, ShoppingCart } from 'lucide-react';
+import { useState } from 'react';
+import marketplaceImg from '../assets/images/marketplace_general_goods.jpg';
 import { useApp } from '../context/AppContext';
 import './ProductCard.css';
 
 export default function ProductCard({
   product,
-  seller,
   proximityTier,
-  distanceKm,
   onViewSeller,
-  onRequestDelivery,
+  onRequestPurchase,
 }) {
   const { language, t } = useApp();
+  const [imgFailed, setImgFailed] = useState(false);
 
-  const primaryName =
-    language === 'te' && product.nameTelugu ? product.nameTelugu : product.name;
-  const secondaryName =
-    language === 'te' ? product.name : product.nameTelugu;
+  const primaryTitle =
+    language === 'te' && product.titleTelugu ? product.titleTelugu : product.title;
+  const secondaryTitle =
+    language === 'te' && product.titleTelugu ? product.title : product.titleTelugu;
 
-  const sellerLoc = seller?.locationDetails || product.locationDetails || {};
-  const village = sellerLoc.village || product.location || '';
-  const mandal = sellerLoc.mandal || '';
-  const district = sellerLoc.district || '';
+  const tierLabel = proximityTier ? t.location?.tiers?.[proximityTier] : '';
+  const locationText = [product.village, product.mandal, product.district]
+    .filter((v, idx, arr) => v && arr.indexOf(v) === idx)
+    .join(', ');
 
-  const tierLabel = proximityTier && t.location?.tiers?.[proximityTier];
+  const imgSrc = !imgFailed && product.imageUrl ? product.imageUrl : marketplaceImg;
 
   return (
-    <article className="card product-card">
-      <div className="product-img-wrap">
-        <img
-          src={product.image}
-          alt={product.imageAlt || product.name}
-          className="product-img"
-        />
-        <span className="product-village-tag">
-          <MapPin size={13} />
-          {village}
-        </span>
-        {tierLabel && (
-          <span className={`product-tier-tag tier-${proximityTier.toLowerCase()}`}>
-            {tierLabel}
-          </span>
+    <article className="market-card">
+      <div className="market-card__media">
+        {!imgFailed ? (
+          <img
+            src={imgSrc}
+            alt={primaryTitle}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+          />
+        ) : (
+          <div className="market-card__fallback" aria-label={primaryTitle}>
+            <PackageCheck size={28} color="var(--accent-teal)" />
+            <span>{product.category}</span>
+          </div>
         )}
       </div>
 
-      <div className="product-body">
-        <div className="product-title-row">
-          <div>
-            <h3 className="product-name">{primaryName}</h3>
-            {secondaryName && secondaryName !== primaryName && (
-              <div className="product-name-sub">{secondaryName}</div>
-            )}
-          </div>
-          <div className="product-price">
-            ₹{product.price}
-            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-muted)' }}>
-              /{product.unit}
-            </span>
-          </div>
-        </div>
-
-        <div className="product-meta">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-            <Package size={15} color="var(--color-agri)" />
-            {t.buyer.available}: <strong>{product.availableQty} {product.unit}</strong>
-          </span>
-          {seller && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <UserCheck size={15} color="var(--color-brown)" />
-              {seller.name}
-            </span>
+      <div className="market-card__body">
+        {/* Zero-pill static metadata with typographic separator */}
+        <div className="meta-line">
+          <span>{product.category}</span>
+          {tierLabel && (
+            <>
+              <span className="meta-sep" aria-hidden="true">·</span>
+              <span className="market-card__tier">{tierLabel}</span>
+            </>
           )}
         </div>
 
-        {/* Structured Seller Location & Contact Details */}
-        <div className="product-seller-details">
-          <div className="product-seller-loc">
-            <MapPin size={14} color="var(--color-agri)" style={{ flexShrink: 0 }} />
-            <span>
-              {[village, mandal ? `${mandal} Mandal` : '', district ? `${district} Dist.` : '']
-                .filter(Boolean)
-                .join(', ')}
-            </span>
-          </div>
+        <h3 className="market-card__title">{primaryTitle}</h3>
+        {secondaryTitle && secondaryTitle !== primaryTitle && (
+          <p className="market-card__subtitle">{secondaryTitle}</p>
+        )}
 
-          <div className="product-seller-contact-row">
-            {seller?.phone && (
-              <a href={`tel:${seller.phone}`} className="product-seller-phone">
-                <Phone size={13} />
-                <span>{seller.phone}</span>
-              </a>
-            )}
-            {typeof distanceKm === 'number' && (
-              <span className="product-distance-pill">
-                <Navigation size={12} />
-                {distanceKm.toFixed(1)} km
-              </span>
-            )}
+        <div className="market-card__price-row">
+          <div className="market-card__price font-mono">
+            ₹{Number(product.price).toLocaleString('en-IN')}
+            <span className="market-card__unit"> / {product.unit}</span>
+          </div>
+          <div className="market-card__stock font-mono">
+            {product.quantity} {product.isAvailable ? 'in stock' : 'unavailable'}
           </div>
         </div>
 
-        <div className="product-actions">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => onViewSeller(seller, product)}
-          >
-            <Phone size={15} />
-            <span>{t.buyer.viewSeller}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => onRequestDelivery(product, seller)}
-            disabled={!product.isAvailable || product.availableQty <= 0}
-          >
-            <Truck size={15} />
-            <span>{t.buyer.requestDelivery}</span>
-          </button>
+        <div className="meta-line" style={{ marginTop: '4px' }}>
+          <span>{product.businessName || product.sellerName}</span>
+          <span className="meta-sep" aria-hidden="true">·</span>
+          <span>{locationText || product.state}</span>
         </div>
+      </div>
+
+      <div className="market-card__actions">
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => onViewSeller && onViewSeller(product)}
+        >
+          <Phone size={14} />
+          <span>{t.marketplace.viewSeller}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={!product.isAvailable || product.quantity <= 0}
+          onClick={() => onRequestPurchase && onRequestPurchase(product)}
+        >
+          <ShoppingCart size={14} />
+          <span>{t.marketplace.requestPurchase}</span>
+        </button>
       </div>
     </article>
   );

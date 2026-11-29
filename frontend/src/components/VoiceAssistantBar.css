@@ -1,112 +1,120 @@
-.voice-card {
-  background-color: var(--color-surface);
-  border: 1.5px solid var(--color-mint-border);
+.voice-bar {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
-  padding: 18px;
-  box-shadow: var(--shadow-md);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 24px;
 }
 
-.voice-header {
+.voice-bar__top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
-.voice-title-wrap {
+.voice-bar__heading {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
-.voice-title {
+.voice-bar__title {
   margin: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--color-forest);
-}
-
-.voice-controls-row {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-@media (min-width: 720px) {
-  .voice-controls-row {
-    flex-direction: row;
-    align-items: center;
-  }
-}
-
-.mic-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 54px;
-  padding: 12px 22px;
-  border-radius: var(--radius-pill);
-  border: none;
-  background-color: var(--color-forest);
-  color: #ffffff;
   font-size: 1rem;
   font-weight: 700;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.18s ease, transform 0.12s ease;
 }
 
-.mic-btn:hover {
-  background-color: var(--color-forest-dark);
-}
-
-.mic-btn.listening {
-  background-color: var(--color-red);
-}
-
-.voice-fallback-form {
+.voice-bar__controls {
   display: flex;
-  flex: 1;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.voice-bar__form {
+  display: flex;
+  flex: 1 1 280px;
   gap: 8px;
 }
 
-.voice-transcript-box {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-mint-soft);
-  border: 1px solid var(--color-mint-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 0.92rem;
+.voice-bar__status {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--status-error-bg);
+  color: var(--status-error);
+  font-size: 0.86rem;
+  font-weight: 600;
 }
 
-.voice-examples {
-  margin-top: 12px;
+.voice-bar__hint {
+  margin: 8px 0 0;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+
+.voice-bar__examples {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
 }
 
-.voice-chip {
-  border: 1px solid var(--color-border);
-  background-color: var(--color-cream);
-  color: var(--color-charcoal);
-  border-radius: var(--radius-pill);
-  padding: 6px 12px;
-  font-size: 0.82rem;
+.voice-bar__examples-label {
+  font-size: 0.8rem;
   font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
+  color: var(--text-muted);
 }
 
-.voice-chip:hover {
-  border-color: var(--color-agri);
-  background-color: var(--color-mint-soft);
+.voice-shortcut-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.voice-shortcut-btn:hover {
+  background-color: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
+.voice-bar__heard {
+  margin-left: auto;
+  font-size: 0.82rem;
+  color: var(--accent-teal);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .voice-bar {
+    padding: 12px 14px;
+    margin-bottom: 14px;
+  }
+  .voice-bar__top {
+    margin-bottom: 10px;
+  }
+  .voice-bar__examples {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-top: 10px;
+    margin-top: 10px;
+    scrollbar-width: none;
+  }
+  .voice-bar__examples::-webkit-scrollbar {
+    display: none;
+  }
 }

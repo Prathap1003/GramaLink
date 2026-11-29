@@ -1,0 +1,351 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // Entity validators
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'name', 'village', 'state', 'preferredLanguage', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'village', 'mandal', 'district', 'state', 'preferredLanguage', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isNonEmptyStr(data.name, 100)
+        && isNonEmptyStr(data.village, 100)
+        && (!('mandal' in data) || isOptionalStr(data.mandal, 100))
+        && (!('district' in data) || isOptionalStr(data.district, 100))
+        && isNonEmptyStr(data.state, 100)
+        && data.preferredLanguage in ['en', 'te']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'phone', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'phone', 'email', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isNonEmptyStr(data.phone, 20)
+        && (!('email' in data) || isOptionalStr(data.email, 200))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['sellerUid', 'sellerName', 'title', 'category', 'price', 'quantity', 'unit', 'village', 'state', 'isAvailable', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['sellerUid', 'sellerName', 'title', 'titleTelugu', 'description', 'category', 'price', 'quantity', 'unit', 'village', 'mandal', 'district', 'state', 'isAvailable', 'createdAt', 'updatedAt'])
+        && isValidId(data.sellerUid)
+        && isNonEmptyStr(data.sellerName, 100)
+        && isNonEmptyStr(data.title, 150)
+        && (!('titleTelugu' in data) || isOptionalStr(data.titleTelugu, 150))
+        && (!('description' in data) || isOptionalStr(data.description, 600))
+        && isNonEmptyStr(data.category, 60)
+        && data.price is number && data.price > 0 && data.price <= 10000000
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000
+        && isNonEmptyStr(data.unit, 30)
+        && isNonEmptyStr(data.village, 100)
+        && (!('mandal' in data) || isOptionalStr(data.mandal, 100))
+        && (!('district' in data) || isOptionalStr(data.district, 100))
+        && isNonEmptyStr(data.state, 100)
+        && data.isAvailable is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMarketplaceOrder(data) {
+      return data.keys().hasAll(['buyerUid', 'buyerName', 'sellerUid', 'sellerName', 'productId', 'productTitle', 'quantity', 'unit', 'unitPrice', 'totalPrice', 'pickupLocation', 'dropLocation', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['buyerUid', 'buyerName', 'sellerUid', 'sellerName', 'productId', 'productTitle', 'quantity', 'unit', 'unitPrice', 'totalPrice', 'pickupLocation', 'dropLocation', 'notes', 'status', 'driverUid', 'driverName', 'createdAt', 'updatedAt'])
+        && isValidId(data.buyerUid)
+        && isNonEmptyStr(data.buyerName, 100)
+        && isValidId(data.sellerUid)
+        && isNonEmptyStr(data.sellerName, 100)
+        && isValidId(data.productId)
+        && isNonEmptyStr(data.productTitle, 150)
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 1000000
+        && isNonEmptyStr(data.unit, 30)
+        && data.unitPrice is number && data.unitPrice > 0
+        && data.totalPrice is number && data.totalPrice > 0
+        && isNonEmptyStr(data.pickupLocation, 200)
+        && isNonEmptyStr(data.dropLocation, 200)
+        && (!('notes' in data) || isOptionalStr(data.notes, 400))
+        && data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED']
+        && (!('driverUid' in data) || isOptionalStr(data.driverUid, 128))
+        && (!('driverName' in data) || isOptionalStr(data.driverName, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidShoppingRequest(data) {
+      return data.keys().hasAll(['customerUid', 'customerName', 'title', 'shoppingLocation', 'deliveryLocation', 'allowSubstitutions', 'approvalStatus', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerUid', 'customerName', 'title', 'shoppingLocation', 'deliveryLocation', 'budgetCeiling', 'instructions', 'allowSubstitutions', 'approvalStatus', 'actualTotal', 'status', 'driverUid', 'driverName', 'createdAt', 'updatedAt'])
+        && isValidId(data.customerUid)
+        && isNonEmptyStr(data.customerName, 100)
+        && isNonEmptyStr(data.title, 150)
+        && isNonEmptyStr(data.shoppingLocation, 200)
+        && isNonEmptyStr(data.deliveryLocation, 200)
+        && (!('budgetCeiling' in data) || (data.budgetCeiling is number && data.budgetCeiling >= 0))
+        && (!('instructions' in data) || isOptionalStr(data.instructions, 500))
+        && data.allowSubstitutions is bool
+        && data.approvalStatus in ['NONE', 'APPROVAL_NEEDED', 'APPROVED', 'DECLINED']
+        && (!('actualTotal' in data) || (data.actualTotal is number && data.actualTotal >= 0))
+        && data.status in ['PENDING', 'ACCEPTED', 'SHOPPING', 'APPROVAL_NEEDED', 'PURCHASED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']
+        && (!('driverUid' in data) || isOptionalStr(data.driverUid, 128))
+        && (!('driverName' in data) || isOptionalStr(data.driverName, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidShoppingItem(data) {
+      return data.keys().hasAll(['customerUid', 'name', 'quantity', 'unit', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['customerUid', 'name', 'quantity', 'unit', 'status', 'actualPrice', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.customerUid)
+        && isNonEmptyStr(data.name, 150)
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 100000
+        && isNonEmptyStr(data.unit, 30)
+        && data.status in ['PENDING', 'FOUND', 'UNAVAILABLE', 'SUBSTITUTE_PROPOSED', 'APPROVED']
+        && (!('actualPrice' in data) || (data.actualPrice is number && data.actualPrice >= 0))
+        && (!('note' in data) || isOptionalStr(data.note, 250))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidParcelRequest(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'parcelName', 'size', 'weightKg', 'pickupLocation', 'destinationLocation', 'receiverName', 'receiverPhone', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['senderUid', 'senderName', 'parcelName', 'description', 'size', 'weightKg', 'handlingNotes', 'pickupLocation', 'destinationLocation', 'receiverName', 'receiverPhone', 'status', 'driverUid', 'driverName', 'createdAt', 'updatedAt'])
+        && isValidId(data.senderUid)
+        && isNonEmptyStr(data.senderName, 100)
+        && isNonEmptyStr(data.parcelName, 150)
+        && (!('description' in data) || isOptionalStr(data.description, 400))
+        && data.size in ['SMALL', 'MEDIUM', 'LARGE', 'BULK']
+        && data.weightKg is number && data.weightKg > 0 && data.weightKg <= 5000
+        && (!('handlingNotes' in data) || isOptionalStr(data.handlingNotes, 300))
+        && isNonEmptyStr(data.pickupLocation, 200)
+        && isNonEmptyStr(data.destinationLocation, 200)
+        && isNonEmptyStr(data.receiverName, 100)
+        && isNonEmptyStr(data.receiverPhone, 20)
+        && data.status in ['PENDING', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED']
+        && (!('driverUid' in data) || isOptionalStr(data.driverUid, 128))
+        && (!('driverName' in data) || isOptionalStr(data.driverName, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDriverRoute(data) {
+      return data.keys().hasAll(['driverUid', 'driverName', 'originLocation', 'destinationLocation', 'createdAt'])
+        && data.keys().hasOnly(['driverUid', 'driverName', 'originLocation', 'destinationLocation', 'vehicleType', 'notes', 'createdAt'])
+        && isValidId(data.driverUid)
+        && data.driverUid == request.auth.uid
+        && isNonEmptyStr(data.driverName, 100)
+        && isNonEmptyStr(data.originLocation, 150)
+        && isNonEmptyStr(data.destinationLocation, 150)
+        && (!('vehicleType' in data) || isOptionalStr(data.vehicleType, 60))
+        && (!('notes' in data) || isOptionalStr(data.notes, 250))
+        && data.createdAt == request.time;
+    }
+
+    function isValidDriverAssignment(data) {
+      return data.keys().hasAll(['driverUid', 'driverName', 'serviceType', 'referenceId', 'ownerUid', 'status', 'acceptedAt', 'updatedAt'])
+        && data.keys().hasOnly(['driverUid', 'driverName', 'serviceType', 'referenceId', 'ownerUid', 'status', 'acceptedAt', 'updatedAt'])
+        && isValidId(data.driverUid)
+        && isNonEmptyStr(data.driverName, 100)
+        && data.serviceType in ['MARKETPLACE', 'SHOPPING', 'PARCEL']
+        && isValidId(data.referenceId)
+        && isValidId(data.ownerUid)
+        && data.status in ['ACCEPTED', 'IN_TRANSIT', 'DELIVERED', 'RELEASED']
+        && data.acceptedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // 1. User Profiles (PII Isolated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow create, update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && isValidUserPublic(incoming());
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId && isValidUserPrivate(incoming());
+      }
+    }
+
+    // 2. Marketplace Products
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId);
+      allow list: if isSignedIn() && (resource.data.isAvailable == true || resource.data.sellerUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().sellerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && existing().sellerUid == request.auth.uid
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'titleTelugu', 'description', 'category', 'price', 'quantity', 'unit', 'village', 'mandal', 'district', 'state', 'isAvailable', 'updatedAt']);
+    }
+
+    // 3. Marketplace Orders
+    match /marketplaceOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId)
+        && (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid || existing().driverUid == request.auth.uid || existing().status == 'READY_FOR_PICKUP');
+      allow list: if isSignedIn()
+        && (resource.data.buyerUid == request.auth.uid || resource.data.sellerUid == request.auth.uid || resource.data.driverUid == request.auth.uid || resource.data.status == 'READY_FOR_PICKUP');
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidMarketplaceOrder(incoming())
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/products/$(incoming().productId));
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidMarketplaceOrder(incoming())
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().productId == existing().productId
+        && incoming().createdAt == existing().createdAt
+        && !(existing().status in ['DELIVERED', 'REJECTED'])
+        && (
+          (existing().sellerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().status == 'READY_FOR_PICKUP' && incoming().status == 'ACCEPTED' && incoming().driverUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverUid', 'driverName', 'updatedAt'])) ||
+          (existing().driverUid == request.auth.uid && incoming().status in ['IN_TRANSIT', 'DELIVERED'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+    }
+
+    // 4. Shopping Assistance Requests & Subcollection Items
+    match /shoppingRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId)
+        && (existing().customerUid == request.auth.uid || existing().driverUid == request.auth.uid || existing().status == 'PENDING');
+      allow list: if isSignedIn()
+        && (resource.data.customerUid == request.auth.uid || resource.data.driverUid == request.auth.uid || resource.data.status == 'PENDING');
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidShoppingRequest(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().approvalStatus == 'NONE'
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidShoppingRequest(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().createdAt == existing().createdAt
+        && !(existing().status in ['DELIVERED', 'CANCELLED'])
+        && (
+          (existing().customerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'status', 'updatedAt'])) ||
+          (existing().status == 'PENDING' && incoming().status == 'ACCEPTED' && incoming().driverUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverUid', 'driverName', 'updatedAt'])) ||
+          (existing().driverUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvalStatus', 'actualTotal', 'updatedAt']))
+        );
+
+      match /items/{itemId} {
+        allow get, list: if isSignedIn() && isValidId(requestId)
+          && (
+            get(/databases/$(database)/documents/shoppingRequests/$(requestId)).data.customerUid == request.auth.uid ||
+            get(/databases/$(database)/documents/shoppingRequests/$(requestId)).data.driverUid == request.auth.uid ||
+            get(/databases/$(database)/documents/shoppingRequests/$(requestId)).data.status == 'PENDING'
+          );
+        allow create: if isSignedIn()
+          && isValidId(requestId)
+          && isValidId(itemId)
+          && isValidShoppingItem(incoming())
+          && incoming().customerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/shoppingRequests/$(requestId)).data.customerUid == request.auth.uid;
+        allow update: if isSignedIn()
+          && isValidId(requestId)
+          && isValidId(itemId)
+          && isValidShoppingItem(incoming())
+          && incoming().customerUid == existing().customerUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            (get(/databases/$(database)/documents/shoppingRequests/$(requestId)).data.customerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'unit', 'status', 'note', 'updatedAt'])) ||
+            (get(/databases/$(database)/documents/shoppingRequests/$(requestId)).data.driverUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actualPrice', 'note', 'updatedAt']))
+          );
+      }
+    }
+
+    // 5. Independent Parcel Transportation
+    match /parcelRequests/{parcelId} {
+      allow get: if isSignedIn() && isValidId(parcelId)
+        && (existing().senderUid == request.auth.uid || existing().driverUid == request.auth.uid || existing().status == 'PENDING');
+      allow list: if isSignedIn()
+        && (resource.data.senderUid == request.auth.uid || resource.data.driverUid == request.auth.uid || resource.data.status == 'PENDING');
+      allow create: if isSignedIn()
+        && isValidId(parcelId)
+        && isValidParcelRequest(incoming())
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(parcelId)
+        && isValidParcelRequest(incoming())
+        && incoming().senderUid == existing().senderUid
+        && incoming().createdAt == existing().createdAt
+        && !(existing().status in ['DELIVERED', 'CANCELLED'])
+        && (
+          (existing().senderUid == request.auth.uid && incoming().status == 'CANCELLED' && existing().status == 'PENDING' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().status == 'PENDING' && incoming().status == 'ACCEPTED' && incoming().driverUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'driverUid', 'driverName', 'updatedAt'])) ||
+          (existing().driverUid == request.auth.uid && incoming().status in ['PICKED_UP', 'IN_TRANSIT', 'DELIVERED'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+    }
+
+    // 6. Driver Routes
+    match /driverRoutes/{routeId} {
+      allow get: if isSignedIn() && isValidId(routeId) && existing().driverUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.driverUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(routeId) && isValidDriverRoute(incoming());
+    }
+
+    // 7. Driver Assignments (Single-Driver Lock)
+    match /driverAssignments/{assignmentId} {
+      allow get: if isSignedIn() && isValidId(assignmentId)
+        && (existing().driverUid == request.auth.uid || existing().ownerUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.driverUid == request.auth.uid || resource.data.ownerUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(assignmentId)
+        && isValidDriverAssignment(incoming())
+        && incoming().driverUid == request.auth.uid
+        && incoming().status == 'ACCEPTED'
+        && incoming().acceptedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(assignmentId)
+        && isValidDriverAssignment(incoming())
+        && existing().driverUid == request.auth.uid
+        && incoming().driverUid == existing().driverUid
+        && incoming().serviceType == existing().serviceType
+        && incoming().referenceId == existing().referenceId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().acceptedAt == existing().acceptedAt
+        && !(existing().status in ['DELIVERED', 'RELEASED'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+  }
+}
