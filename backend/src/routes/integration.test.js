@@ -631,3 +631,138 @@ test('AI Voice Interpreter /api/voice/interpret validates payloads, reports unco
   app.set('geminiAiClient', null);
 });
 
+test('resolveActor deduplicates concurrent default-user creation, recovers from P2002, and clears promise on failure', async () => {
+  const routes = require('./index');
+  const originalUsersMethods = {
+    findFirst: prisma.users.findFirst,
+    findUnique: prisma.users.findUnique,
+    create: prisma.users.create,
+  };
+
+  try {
+    // 1. Empty users table with 10 simultaneous resolveActor calls -> only 1 create(), 0 P2002 errors
+    const tableRows = [];
+    let createCalls = 0;
+
+    prisma.users.findUnique = async ({ where } = {}) => {
+      await new Promise((r) => setTimeout(r, 5));
+      if (where?.user_id !== undefined) {
+        return tableRows.find((u) => u.user_id === where.user_id) || null;
+      }
+      if (where?.phone !== undefined) {
+        return tableRows.find((u) => u.phone === where.phone) || null;
+      }
+      return null;
+    };
+
+    prisma.users.findFirst = async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      return tableRows[0] || null;
+    };
+
+    prisma.users.create = async ({ data }) => {
+      createCalls += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      if (tableRows.some((u) => u.phone === data.phone)) {
+        const err = new Error('Unique constraint failed on the fields: (phone)');
+        err.code = 'P2002';
+        throw err;
+      }
+      const created = { user_id: 1, ...data };
+      tableRows.push(created);
+      return created;
+    };
+
+    const fakeReq = { headers: {}, body: {}, query: {} };
+    const concurrentActors = await Promise.all(
+      Array.from({ length: 10 }, () => routes.resolveActor(fakeReq))
+    );
+
+    assert.equal(createCalls, 1);
+    assert.equal(tableRows.length, 1);
+    for (const actor of concurrentActors) {
+      assert.equal(actor.userId, 1);
+      assert.equal(actor.externalId, 'user_suresh');
+      assert.equal(actor.user.phone, '9876543212');
+    }
+
+    // 2. Transient failure clears shared promise so the next call retries and succeeds
+    tableRows.length = 0;
+    createCalls = 0;
+    let shouldFailOnce = true;
+
+    prisma.users.create = async ({ data }) => {
+      createCalls += 1;
+      await new Promise((r) => setTimeout(r, 5));
+      if (shouldFailOnce) {
+        shouldFailOnce = false;
+        throw new Error('Transient DB connection error');
+      }
+      const created = { user_id: 2, ...data };
+      tableRows.push(created);
+      return created;
+    };
+
+    await assert.rejects(() => routes.resolveActor(fakeReq), /Transient DB connection error/);
+    const retried = await routes.resolveActor(fakeReq);
+    assert.equal(retried.userId, 2);
+    assert.equal(createCalls, 2);
+
+    // 3. External concurrent insert causes P2002 on create -> recovers via findUnique(phone) then findFirst()
+    tableRows.length = 0;
+    let externallyInserted = false;
+    const externalRow = {
+      user_id: 9,
+      name: 'Suresh Babu',
+      phone: '9876543212',
+      external_id: 'user_suresh',
+    };
+
+    prisma.users.findFirst = async () => (externallyInserted ? externalRow : null);
+    prisma.users.findUnique = async ({ where } = {}) =>
+      externallyInserted && where?.phone === '9876543212' ? externalRow : null;
+    prisma.users.create = async () => {
+      externallyInserted = true;
+      const err = new Error('Unique constraint failed on the fields: (phone)');
+      err.code = 'P2002';
+      throw err;
+    };
+
+    const recoveredFromPhone = await routes.resolveActor(fakeReq);
+    assert.equal(recoveredFromPhone.userId, 9);
+    assert.equal(recoveredFromPhone.user.phone, '9876543212');
+
+    // Also verify findFirst() fallback if findUnique returns null
+    const fallbackRow = { user_id: 10, name: 'Fallback User', phone: '9000000000', external_id: 'user_10' };
+    let createdAttempted = false;
+    prisma.users.findUnique = async () => null;
+    prisma.users.findFirst = async () => (createdAttempted ? fallbackRow : null);
+    prisma.users.create = async () => {
+      createdAttempted = true;
+      const err = new Error('Unique constraint failed on the fields: (phone)');
+      err.code = 'P2002';
+      throw err;
+    };
+
+    const recoveredFromFallback = await routes.resolveActor(fakeReq);
+    assert.equal(recoveredFromFallback.userId, 10);
+  } finally {
+    prisma.users.findFirst = originalUsersMethods.findFirst;
+    prisma.users.findUnique = originalUsersMethods.findUnique;
+    prisma.users.create = originalUsersMethods.create;
+  }
+
+  // 4. Simultaneous HTTP endpoints calling resolveActor succeed together
+  const httpResults = await Promise.all([
+    api('/users/current'),
+    api('/marketplace/orders?role=all'),
+    api('/driver/routes'),
+    api('/activity'),
+  ]);
+  for (const res of httpResults) {
+    assert.equal(res.status, 200);
+    assert.equal(res.data.success, true);
+  }
+});
+
+

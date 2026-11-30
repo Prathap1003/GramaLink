@@ -58,6 +58,43 @@ function requireDatabaseAvailable(req, res, next) {
   return next();
 }
 
+let defaultUserCreationPromise = null;
+
+async function ensureDefaultActorUser() {
+  if (defaultUserCreationPromise) {
+    return defaultUserCreationPromise;
+  }
+
+  defaultUserCreationPromise = (async () => {
+    const existing =
+      (await prisma.users.findUnique({ where: { phone: '9876543212' } })) ||
+      (await prisma.users.findFirst());
+    if (existing) {
+      return existing;
+    }
+
+    try {
+      return await prisma.users.create({
+        data: { name: 'Suresh Babu', phone: '9876543212', external_id: 'user_suresh' },
+      });
+    } catch (err) {
+      if (err && err.code === 'P2002') {
+        const recovered =
+          (await prisma.users.findUnique({ where: { phone: '9876543212' } })) ||
+          (await prisma.users.findFirst());
+        if (recovered) {
+          return recovered;
+        }
+      }
+      throw err;
+    }
+  })().finally(() => {
+    defaultUserCreationPromise = null;
+  });
+
+  return defaultUserCreationPromise;
+}
+
 async function resolveActor(req) {
   const rawActor = String(req.headers['x-user-id'] || req.body?.actorId || req.query?.actorId || 'user_suresh').trim();
 
@@ -83,9 +120,7 @@ async function resolveActor(req) {
     user = await prisma.users.findFirst();
   }
   if (!user) {
-    user = await prisma.users.create({
-      data: { name: 'Suresh Babu', phone: '9876543212', external_id: 'user_suresh' },
-    });
+    user = await ensureDefaultActorUser();
   }
 
   return {
@@ -1652,5 +1687,7 @@ async function handleVoiceInterpretation(req, res) {
 
 router.post('/voice/intent', handleVoiceInterpretation);
 router.post('/voice/interpret', handleVoiceInterpretation);
+
+router.resolveActor = resolveActor;
 
 module.exports = router;
