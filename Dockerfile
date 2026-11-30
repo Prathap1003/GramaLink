@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-bookworm-slim AS builder
+FROM node:24-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -9,13 +9,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
-# Copy workspace manifests and Prisma schema/scripts before npm install
-# because root package.json postinstall runs prisma:generate
+# Copy workspace manifests, Prisma schema/scripts, and env loader required by root postinstall (prisma:generate)
 COPY package.json ./
 COPY frontend/package.json ./frontend/package.json
 COPY backend/package.json ./backend/package.json
 COPY backend/prisma ./backend/prisma
 COPY backend/scripts ./backend/scripts
+COPY backend/src/config/loadEnv.js ./backend/src/config/loadEnv.js
 
 RUN npm install
 
@@ -25,7 +25,7 @@ COPY backend ./backend
 
 RUN npm run build:frontend
 
-FROM node:22-bookworm-slim AS runner
+FROM node:24-bookworm-slim AS runner
 
 WORKDIR /app
 
