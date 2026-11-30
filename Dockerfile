@@ -22,6 +22,7 @@ RUN npm install
 # Copy remaining source files and build the frontend bundle
 COPY frontend ./frontend
 COPY backend ./backend
+COPY firebase-applet-config.json ./firebase-applet-config.json
 
 RUN npm run build:frontend
 
