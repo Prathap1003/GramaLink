@@ -707,6 +707,7 @@ function createMockPrisma() {
 let activePrisma = null;
 let isMockMode = false;
 let prismaInitError = null;
+let isProbingDatabase = false;
 const isDatabaseConfigured = Boolean(env.DATABASE_URL && env.DATABASE_URL.trim());
 
 if (!isDatabaseConfigured) {
@@ -724,8 +725,24 @@ if (!isDatabaseConfigured) {
     activePrisma =
       globalForPrisma.prisma ||
       new PrismaClient({
-        log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+        log: [
+          { emit: 'event', level: 'warn' },
+          { emit: 'event', level: 'error' },
+        ],
       });
+    if (typeof activePrisma.$on === 'function' && !activePrisma.__gramalinkLogAttached) {
+      activePrisma.__gramalinkLogAttached = true;
+      activePrisma.$on('warn', (e) => {
+        if (!isProbingDatabase && env.NODE_ENV === 'development') {
+          console.warn(`[GramaLink Prisma Warning] ${e.message}`);
+        }
+      });
+      activePrisma.$on('error', (e) => {
+        if (!isProbingDatabase) {
+          console.error(`[GramaLink Prisma Error] ${e.message}`);
+        }
+      });
+    }
     if (env.NODE_ENV !== 'production') {
       globalForPrisma.prisma = activePrisma;
     }
@@ -744,6 +761,7 @@ async function ensureDevelopmentDatabaseOrFallback() {
     return;
   }
   let timerId = null;
+  isProbingDatabase = true;
   try {
     await Promise.race([
       activePrisma.$queryRaw`SELECT 1`,
@@ -770,6 +788,7 @@ async function ensureDevelopmentDatabaseOrFallback() {
     activePrisma = createMockPrisma();
     isMockMode = true;
   } finally {
+    isProbingDatabase = false;
     if (timerId) clearTimeout(timerId);
   }
 }

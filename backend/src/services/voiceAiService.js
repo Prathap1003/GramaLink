@@ -236,7 +236,17 @@ function sanitizeFieldValue(form, key, rawVal) {
   return String(rawVal).trim().slice(0, 300);
 }
 
-function sanitizeVoicePlan(rawPlan, uiContext = {}) {
+function cleanSearchProductQuery(rawQuery) {
+  let clean = String(rawQuery || '').trim();
+  clean = clean
+    .replace(/\b(?:nearby|near\s+me|near\s+by|around\s+me|around\s+here|closest|nearest|sellers?|vendors?|shops?|stores?|daggatalo|daggaralo|unna|chupinchu|chupinchandi)\b/gi, ' ')
+    .replace(/[.!?।,]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.slice(0, 120);
+}
+
+function sanitizeVoicePlan(rawPlan, uiContext = {}, transcript = '') {
   const safeActions = [];
 
   // Extract raw actions whether provided as array, singular action, or top-level action
@@ -297,7 +307,7 @@ function sanitizeVoicePlan(rawPlan, uiContext = {}) {
     } else if (type === 'SEARCH_PRODUCTS') {
       safeActions.push({
         type: 'SEARCH_PRODUCTS',
-        query: String(act.query || '').trim().slice(0, 120),
+        query: cleanSearchProductQuery(act.query || ''),
         ...(act.category ? { category: String(act.category).trim().slice(0, 80) } : {}),
       });
     } else if (type === 'FILTER_CATEGORY') {
@@ -434,6 +444,27 @@ function sanitizeVoicePlan(rawPlan, uiContext = {}) {
     }
   }
 
+  // Guard against LLM stuffing an application-level search/navigation/parcel request into a stale focused field
+  const rawTranscript = String(transcript || '').trim();
+  if (
+    rawTranscript &&
+    safeActions.length === 1 &&
+    safeActions[0].type === 'SET_FIELDS' &&
+    uiContext?.lastFocusedField?.form === safeActions[0].targetForm &&
+    /\b(?:want|need|buy|find|search|sellers?|nearby|near\s+me|marketplace|shopping|parcel|transport|orders?|requests?)\b/i.test(
+      rawTranscript
+    ) &&
+    !/\b(?:origin|destination|route\s+origin|route\s+destination|put\s+.+\s+as)\b/i.test(rawTranscript)
+  ) {
+    return {
+      actions: [{ type: 'CLARIFY', question: 'Please clarify if you wanted to search or navigate.' }],
+      reply: 'Let me help you with that request rather than overwriting the form field.',
+      replyTe: 'మీ అభ్యర్థనను ఫారం ఫీల్డ్‌లో కాకుండా సరైన విధంగా అమలు చేస్తాను.',
+      needsClarification: true,
+      workflow: '',
+    };
+  }
+
   return {
     actions: safeActions,
     reply: synthesizedReply,
@@ -487,11 +518,23 @@ async function interpretVoiceWithGemini({
     '- driver_route (on driver): origin, destination, vehicleType, serviceType (ALL|MARKETPLACE|SHOPPING|PARCEL), includeAll',
     '- profile (on profile): name, phone, preferredLanguage (en|te), village, mandal, district, state',
     '',
+    'INTENT-FIRST PRIORITY & FOCUSED FIELD RULES (CRITICAL):',
+    '- ALWAYS determine the user\'s application intent FIRST before considering uiContext.lastFocusedField.',
+    '- NEVER treat an application request (navigation, product search, nearby seller discovery, buying goods, parcel transport, shopping assistance, orders/profile queries) as text for uiContext.lastFocusedField!',
+    '- Example: Even if uiContext.lastFocusedField is Driver "Route Origin", if the user says "I want rice. Find nearby sellers." or "Find vegetables nearby", NEVER emit SET_FIELDS on driver_route. Instead emit NAVIGATE (page: "marketplace", tab: "buyer") and SEARCH_PRODUCTS (query: "rice").',
+    '- Only emit SET_FIELDS for lastFocusedField when:',
+    '  (a) the user explicitly targets a field (e.g. "Put Tenali as route origin", "Set destination to Guntur"), OR',
+    '  (b) the utterance is short, plain field content matching uiContext.lastFocusedField (e.g. "Tenali") AND contains NO other application intent.',
+    '',
+    'MARKETPLACE PRODUCT SEARCH & SAVED LOCATION RULES:',
+    '- If the user wants to find, buy, or discover nearby sellers for a product (in English, Telugu, or Tenglish — e.g. "I want rice. Find nearby sellers.", "I want to buy vegetables nearby.", "Open Marketplace and search for rice", "Rice kavali daggatalo unna sellers chupinchu", "బియ్యం కావాలి"): emit NAVIGATE (page: "marketplace", tab: "buyer") and SEARCH_PRODUCTS.',
+    '- In SEARCH_PRODUCTS, put ONLY the clean product name/keyword in "query" (e.g. "rice", "vegetables", "chillies", "cement") — NEVER include "nearby", "sellers", "near me", or punctuation.',
+    '- Nearby seller discovery MUST use uiContext.buyerLocation (saved user profile location). NEVER use driver_route.origin as the buyer search location, and NEVER invent a location.',
+    '- If uiContext.buyerLocation has no valid village/mandal/district (empty or "Unassigned"), still emit NAVIGATE (page: "marketplace", tab: "buyer") + SEARCH_PRODUCTS + OPEN_MODAL (modal: "location"), and politely ask the user to choose their location.',
+    '',
     'Reasoning Rules:',
-    '- If the user expresses interest in finding/buying goods casually (e.g. "Hello, I want rice." or "Rice kavali daggatalo unna sellers chupinchu"), emit NAVIGATE (page: "marketplace", tab: "buyer") and SEARCH_PRODUCTS with the normalized product term (e.g. "rice").',
     '- If the user wants to send/courier/deliver something to someone (e.g. "I want to send something to my friend"), emit NAVIGATE (page: "transport") and SET_FIELDS (targetForm: "parcel") for any details already mentioned. Never ask again for fields already populated in uiContext.drafts.parcel.',
     '- For follow-up corrections ("Actually make it 3 kg", "Change destination to Guntur"), emit SET_FIELDS updating only the changed fields in the active workflow.',
-    '- If uiContext.lastFocusedField is set and the user provides a direct field value without requesting a different page/action, apply SET_FIELDS to that focused form field.',
     '- Never emit REQUEST_CONFIRMATION for incomplete required fields. If user wants to submit and required fields are missing, tell them concisely what is still needed.',
     '- Only emit REQUEST_CONFIRMATION when the user explicitly requests final submission/publish/cancellation AND required details are present.',
     '- Always provide concise natural responses in both reply (English) and replyTe (Telugu).',
@@ -590,7 +633,7 @@ async function interpretVoiceWithGemini({
     throw parseErr;
   }
 
-  return sanitizeVoicePlan(parsed, uiContext);
+  return sanitizeVoicePlan(parsed, uiContext, transcript);
 }
 
 module.exports = {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createSpeechRecognizer,
+  extractMarketplaceSearchQuery,
   getNavigationFeedbackMessage,
   getSpeechErrorMessage,
   getUnrecognizedFeedbackMessage,
@@ -9,6 +10,12 @@ import {
   interpretVoiceLocally,
   parseVoiceCommand,
 } from './voiceService.js';
+import {
+  EMPTY_LOCATION,
+  isValidLocation,
+  resolveSavedUserLocation,
+  syncProfileBuyerLocation,
+} from './locationService.js';
 import { parseShoppingListText } from './ocrParserService.js';
 import {
   discoverProductsByLocation,
@@ -442,6 +449,105 @@ test('interpretVoiceLocally extracts multi-step parcel workflows, focused fields
   assert.equal(helloReqDirectRemote.source, 'gemini');
   assert.equal(helloReqDirectRemote.actions[0].page, 'activity');
   assert.equal(helloReqDirectRemote.needsClarification, false);
+});
+
+test('Intent-over-dictation priority: Driver Route Origin focus never swallows product search, parcel, or navigation intents', () => {
+  const driverFocusedOrigin = {
+    activePage: 'driver',
+    lastFocusedField: { id: 'drv-origin', form: 'driver_route', fieldKey: 'origin', label: 'Route Origin' },
+  };
+
+  // 1. Main scenario: "I want rice. Find nearby sellers." on Driver page with Route Origin focused
+  const ricePlan = interpretVoiceLocally('I want rice. Find nearby sellers.', driverFocusedOrigin);
+  assert.equal(ricePlan.actions[0].type, 'NAVIGATE');
+  assert.equal(ricePlan.actions[0].page, 'marketplace');
+  assert.equal(ricePlan.actions[0].tab, 'buyer');
+  assert.equal(ricePlan.actions[1].type, 'SEARCH_PRODUCTS');
+  assert.equal(ricePlan.actions[1].query, 'Rice');
+
+  // 2. Short dictation into focused Route Origin updates origin cleanly
+  const shortDictation = interpretVoiceLocally('Tenali', driverFocusedOrigin);
+  assert.equal(shortDictation.actions.length, 1);
+  assert.equal(shortDictation.actions[0].type, 'SET_FIELDS');
+  assert.equal(shortDictation.actions[0].targetForm, 'driver_route');
+  assert.equal(shortDictation.actions[0].fields.origin, 'Tenali');
+
+  // 3. Explicit field command updates Route Origin even when another field (or none) is focused
+  const explicitOrigin = interpretVoiceLocally('Put Tenali as route origin', {
+    activePage: 'driver',
+    lastFocusedField: { id: 'drv-dest', form: 'driver_route', fieldKey: 'destination', label: 'Route Destination' },
+  });
+  assert.equal(explicitOrigin.actions[0].type, 'SET_FIELDS');
+  assert.equal(explicitOrigin.actions[0].targetForm, 'driver_route');
+  assert.equal(explicitOrigin.actions[0].fields.origin, 'Tenali');
+
+  // 4. Vegetables search strips nearby/filler words
+  const vegPlan = interpretVoiceLocally('I want to buy vegetables nearby.', driverFocusedOrigin);
+  assert.equal(vegPlan.actions[0].type, 'NAVIGATE');
+  assert.equal(vegPlan.actions[0].page, 'marketplace');
+  assert.equal(vegPlan.actions[1].type, 'SEARCH_PRODUCTS');
+  assert.equal(vegPlan.actions[1].query, 'Vegetables');
+
+  // 5. Open Marketplace + search compound phrase
+  const openAndSearch = interpretVoiceLocally('Open Marketplace and search for rice', { activePage: 'shopping' });
+  assert.equal(openAndSearch.actions[0].type, 'NAVIGATE');
+  assert.equal(openAndSearch.actions[0].page, 'marketplace');
+  assert.equal(openAndSearch.actions[1].type, 'SEARCH_PRODUCTS');
+  assert.equal(openAndSearch.actions[1].query, 'Rice');
+
+  // 6. Parcel intent while Driver origin is focused still opens Transport
+  const parcelPlan = interpretVoiceLocally('I want to send a parcel', driverFocusedOrigin);
+  assert.equal(parcelPlan.actions[0].type, 'NAVIGATE');
+  assert.equal(parcelPlan.actions[0].page, 'transport');
+
+  // 7. Telugu & Tenglish natural product search expressions
+  assert.equal(extractMarketplaceSearchQuery('బియ్యం కావాలి'), 'Rice');
+  assert.equal(extractMarketplaceSearchQuery('Rice kavali daggatalo unna sellers chupinchu'), 'Rice');
+  assert.equal(extractMarketplaceSearchQuery('నాకు బియ్యం కావాలి దగ్గరలో అమ్మేవారు ఎవరు'), 'Rice');
+  assert.equal(extractMarketplaceSearchQuery('Find chillies nearby'), 'Chillies');
+  assert.equal(extractMarketplaceSearchQuery('I want to send a parcel'), '');
+
+  // 8. Stale focused field from Driver page is ignored on Home page
+  const staleFocus = interpretVoiceLocally('Tenali', {
+    activePage: 'home',
+    lastFocusedField: { id: 'drv-origin', form: 'driver_route', fieldKey: 'origin', label: 'Route Origin' },
+  });
+  assert.ok(!staleFocus.actions.some((a) => a.type === 'SET_FIELDS'));
+});
+
+test('Saved user location resolution uses profile/default address and never treats Unassigned as valid', () => {
+  const sureshProfile = {
+    id: 'user_suresh',
+    village: 'Tenali',
+    mandal: 'Tenali',
+    district: 'Guntur',
+    state: 'Andhra Pradesh',
+    savedAddresses: [
+      { id: 'addr_1', village: 'Tenali', mandal: 'Tenali', district: 'Guntur', state: 'Andhra Pradesh', isDefault: true },
+    ],
+  };
+
+  assert.deepEqual(syncProfileBuyerLocation(sureshProfile), {
+    state: 'Andhra Pradesh',
+    district: 'Guntur',
+    mandal: 'Tenali',
+    village: 'Tenali',
+  });
+
+  // Unassigned user profile returns EMPTY_LOCATION
+  const unassignedProfile = {
+    id: 'user_new',
+    village: 'Unassigned',
+    mandal: '',
+    district: '',
+    state: 'Andhra Pradesh',
+    savedAddresses: [],
+  };
+  assert.equal(isValidLocation(syncProfileBuyerLocation(unassignedProfile)), false);
+  assert.deepEqual(resolveSavedUserLocation(unassignedProfile, EMPTY_LOCATION), EMPTY_LOCATION);
+
+  // When current buyerLocation is empty, falls back to user's saved address
+  assert.equal(resolveSavedUserLocation(sureshProfile, EMPTY_LOCATION).village, 'Tenali');
 });
 
 

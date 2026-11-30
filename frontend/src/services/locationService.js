@@ -126,3 +126,81 @@ export const DEFAULT_BUYER_LOCATION = {
   mandal: 'Guntur',
   village: 'Guntur',
 };
+
+function cleanLocationPart(val) {
+  const s = String(val || '').trim();
+  if (!s || s.toLowerCase() === 'unassigned') return '';
+  return s;
+}
+
+export function normalizeLocationObject(loc) {
+  if (!loc || typeof loc !== 'object') return { ...EMPTY_LOCATION };
+  return {
+    state: cleanLocationPart(loc.state),
+    district: cleanLocationPart(loc.district),
+    mandal: cleanLocationPart(loc.mandal),
+    village: cleanLocationPart(loc.village),
+  };
+}
+
+export function isValidLocation(loc) {
+  const norm = normalizeLocationObject(loc);
+  return Boolean(norm.village || norm.mandal || norm.district);
+}
+
+/**
+ * Derive the user's saved default location from their authenticated profile & saved addresses.
+ * Returns EMPTY_LOCATION if no valid location is saved (never fabricates a location).
+ */
+export function syncProfileBuyerLocation(userProfile) {
+  if (!userProfile || typeof userProfile !== 'object') {
+    return { ...EMPTY_LOCATION };
+  }
+
+  const savedList = Array.isArray(userProfile.savedAddresses) ? userProfile.savedAddresses : [];
+  const defaultSaved =
+    savedList.find((a) => a?.isDefault && isValidLocation(a)) ||
+    savedList.find((a) => isValidLocation(a));
+
+  if (defaultSaved) {
+    const norm = normalizeLocationObject(defaultSaved);
+    return {
+      ...norm,
+      state: norm.state || 'Andhra Pradesh',
+    };
+  }
+
+  const profileLoc = normalizeLocationObject({
+    village: userProfile.village,
+    mandal: userProfile.mandal,
+    district: userProfile.district,
+    state: userProfile.state,
+  });
+
+  if (isValidLocation(profileLoc)) {
+    return {
+      ...profileLoc,
+      state: profileLoc.state || 'Andhra Pradesh',
+    };
+  }
+
+  return { ...EMPTY_LOCATION };
+}
+
+/**
+ * Resolve the active buyer location for Marketplace search:
+ * 1. Use currentBuyerLocation if it is a valid location.
+ * 2. Otherwise fall back to the user's saved profile/default address.
+ * 3. Return EMPTY_LOCATION if none exists.
+ */
+export function resolveSavedUserLocation(userProfile, currentBuyerLocation) {
+  if (isValidLocation(currentBuyerLocation)) {
+    const norm = normalizeLocationObject(currentBuyerLocation);
+    return {
+      ...norm,
+      state: norm.state || 'Andhra Pradesh',
+    };
+  }
+  return syncProfileBuyerLocation(userProfile);
+}
+

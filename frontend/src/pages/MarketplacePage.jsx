@@ -1,5 +1,5 @@
 import { ImagePlus, MapPin, Phone, Plus, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import LocationPicker from '../components/LocationPicker';
 import Modal from '../components/Modal';
 import ProductCard from '../components/ProductCard';
@@ -22,6 +22,7 @@ export default function MarketplacePage() {
     marketplaceOrders,
     buyerLocation,
     setBuyerLocation,
+    clearBuyerLocation,
     buyerSearchQuery,
     setBuyerSearchQuery,
     buyerCategory,
@@ -46,6 +47,11 @@ export default function MarketplacePage() {
 
   // Buyer modals local error/loading
   const [pendingLoc, setPendingLoc] = useState(buyerLocation);
+  useEffect(() => {
+    if (showLocationModal) {
+      setPendingLoc(buyerLocation);
+    }
+  }, [showLocationModal, buyerLocation]);
   const orderQty = marketplaceOrderDraft.quantity;
   const orderDrop = marketplaceOrderDraft.dropLocation;
   const orderNotes = marketplaceOrderDraft.notes;
@@ -739,24 +745,36 @@ export default function MarketplacePage() {
             onChange={setPendingLoc}
             collapsible={false}
           />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn btn-secondary"
-              onClick={() => setShowLocationModal(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
+              className="btn btn-secondary btn-sm"
               onClick={() => {
-                setBuyerLocation(pendingLoc);
+                clearBuyerLocation();
                 setShowLocationModal(false);
               }}
             >
-              {t.location.confirmLocationBtn}
+              Clear Location
             </button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowLocationModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setBuyerLocation(pendingLoc);
+                  setShowLocationModal(false);
+                }}
+              >
+                {t.location.confirmLocationBtn}
+              </button>
+            </div>
           </div>
         </div>
       </Modal>

@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+# Build & test outputs
+frontend/dist/
+dist/
+build/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Version control & local tooling
+.git/
+.gitignore
+.aistudio/
+.playwright-cli/
+.vscode/
+.idea/
+bun.lock
+
+# Logs & temporary files
+*.log
+*.tmp
+*.cache
+backend/current_env.txt
+backend/prisma/seed_new.js
+backend/test-db.js

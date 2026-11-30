@@ -548,4 +548,86 @@ test('AI Voice Interpreter /api/voice/interpret validates payloads, reports unco
   assert.equal(unconfiguredRes.status, 503);
   assert.equal(unconfiguredRes.data.code, 'GEMINI_NOT_CONFIGURED');
   assert.equal(unconfiguredRes.data.diagnostics.status, 'unconfigured');
+
+  // Verify /api/marketplace/products/search?q=Rice returns Sona Masoori Rice and ?q=Vegetables returns 0 results honestly
+  const riceSearch = await api('/marketplace/products/search?q=Rice');
+  assert.equal(riceSearch.status, 200);
+  assert.equal(riceSearch.data.success, true);
+  assert.ok(riceSearch.data.products.some((p) => /Sona Masoori Rice/i.test(p.title)));
+
+  const vegSearch = await api('/marketplace/products/search?q=Vegetables');
+  assert.equal(vegSearch.status, 200);
+  assert.equal(vegSearch.data.count, 0);
+  assert.equal(vegSearch.data.products.length, 0);
+
+  // Verify backend voiceAiService cleans "nearby sellers" from SEARCH_PRODUCTS and blocks focused-field hijack
+  app.set('geminiAiClient', {
+    models: {
+      generateContent: async () => ({
+        text: JSON.stringify({
+          reply: 'Searching for rice.',
+          replyTe: 'బియ్యం కోసం వెతుకుతున్నాను.',
+          needsClarification: false,
+          actions: [
+            { type: 'NAVIGATE', page: 'marketplace', tab: 'buyer' },
+            { type: 'SEARCH_PRODUCTS', query: 'rice nearby sellers' },
+          ],
+        }),
+      }),
+    },
+  });
+
+  const cleanSearchIntent = await api('/voice/intent', {
+    method: 'POST',
+    body: {
+      transcript: 'I want rice. Find nearby sellers.',
+      language: 'en',
+      uiContext: {
+        activePage: 'driver',
+        lastFocusedField: { id: 'drv-origin', form: 'driver_route', fieldKey: 'origin', label: 'Route Origin' },
+        buyerLocation: { village: 'Tenali', mandal: 'Tenali', district: 'Guntur', state: 'Andhra Pradesh' },
+      },
+    },
+  });
+  assert.equal(cleanSearchIntent.status, 200);
+  assert.equal(cleanSearchIntent.data.actions[0].page, 'marketplace');
+  assert.equal(cleanSearchIntent.data.actions[1].type, 'SEARCH_PRODUCTS');
+  assert.equal(cleanSearchIntent.data.actions[1].query, 'rice');
+
+  // If Gemini erroneously tries to overwrite focused driver_route.origin with a search sentence, sanitizer blocks it
+  app.set('geminiAiClient', {
+    models: {
+      generateContent: async () => ({
+        text: JSON.stringify({
+          reply: 'Updated Route Origin.',
+          needsClarification: false,
+          actions: [
+            {
+              type: 'SET_FIELDS',
+              targetForm: 'driver_route',
+              fields: [{ key: 'origin', value: 'I want rice. Find nearby sellers.' }],
+            },
+          ],
+        }),
+      }),
+    },
+  });
+
+  const blockedHijack = await api('/voice/intent', {
+    method: 'POST',
+    body: {
+      transcript: 'I want rice. Find nearby sellers.',
+      language: 'en',
+      uiContext: {
+        activePage: 'driver',
+        lastFocusedField: { id: 'drv-origin', form: 'driver_route', fieldKey: 'origin', label: 'Route Origin' },
+      },
+    },
+  });
+  assert.equal(blockedHijack.status, 200);
+  assert.ok(!blockedHijack.data.actions.some((a) => a.type === 'SET_FIELDS'));
+  assert.equal(blockedHijack.data.needsClarification, true);
+
+  app.set('geminiAiClient', null);
 });
+

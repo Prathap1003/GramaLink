@@ -9,6 +9,10 @@
   "scripts": {
     "postinstall": "npm --workspace=backend run prisma:generate",
     "prisma:generate": "npm --workspace=backend run prisma:generate",
+    "prisma:migrate": "npm --workspace=backend run prisma:migrate",
+    "prisma:deploy": "npm --workspace=backend run prisma:deploy",
+    "prisma:validate": "npm --workspace=backend run prisma:validate",
+    "prisma:seed": "npm --workspace=backend run prisma:seed",
     "dev": "npm run prisma:generate && npm run build:frontend && PORT=3000 node backend/src/server.js",
     "build:frontend": "npm --workspace=frontend run build",
     "build": "npm run prisma:generate && npm run build:frontend",

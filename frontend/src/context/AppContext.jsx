@@ -19,6 +19,7 @@ import {
   listUserProfiles,
   rejectDriverRequest as apiRejectDriverRequest,
   saveDriverRoute as apiSaveDriverRoute,
+  searchMarketplaceProducts,
   setActiveActorId,
   submitShoppingApproval as apiSubmitShoppingApproval,
   updateCurrentUser as apiUpdateCurrentUser,
@@ -41,8 +42,15 @@ import {
 import {
   interpretVoiceIntent as apiInterpretVoiceIntent,
 } from '../services/apiService';
-import { DEFAULT_BUYER_LOCATION, locationToFullLabel } from '../services/locationService';
+import {
+  EMPTY_LOCATION,
+  isValidLocation,
+  locationToFullLabel,
+  resolveSavedUserLocation,
+  syncProfileBuyerLocation,
+} from '../services/locationService';
 import { parseShoppingListText } from '../services/ocrParserService';
+import { discoverProductsByLocation } from '../services/productDiscoveryService';
 import { translations } from '../services/translations';
 import { FIELD_CONTEXT_MAP, speakText } from '../services/voiceService';
 
@@ -89,7 +97,18 @@ export function AppProvider({ children }) {
   });
 
   // UI filters & shared drafts
-  const [buyerLocation, setBuyerLocation] = useState(DEFAULT_BUYER_LOCATION);
+  const [buyerLocation, setBuyerLocationState] = useState(() =>
+    syncProfileBuyerLocation(userProfile)
+  );
+  const buyerLocationOverriddenRef = useRef(false);
+  const setBuyerLocation = useCallback((nextLoc) => {
+    buyerLocationOverriddenRef.current = true;
+    setBuyerLocationState(nextLoc || { ...EMPTY_LOCATION });
+  }, []);
+  const clearBuyerLocation = useCallback(() => {
+    buyerLocationOverriddenRef.current = true;
+    setBuyerLocationState({ ...EMPTY_LOCATION });
+  }, []);
   const [buyerSearchQuery, setBuyerSearchQuery] = useState('');
   const [buyerCategory, setBuyerCategory] = useState('All');
   const [sellerDraftName, setSellerDraftName] = useState('');
@@ -293,13 +312,8 @@ export function AppProvider({ children }) {
         if (profilesRes?.users) setProfiles(profilesRes.users);
         if (userRes?.user) {
           setUserProfile(userRes.user);
-          if (userRes.user.village) {
-            setBuyerLocation({
-              village: userRes.user.village,
-              mandal: userRes.user.mandal || userRes.user.village,
-              district: userRes.user.district || '',
-              state: userRes.user.state || 'Andhra Pradesh',
-            });
+          if (!buyerLocationOverriddenRef.current) {
+            setBuyerLocationState(syncProfileBuyerLocation(userRes.user));
           }
         }
         setProducts(prodRes?.products || []);
@@ -347,6 +361,7 @@ export function AppProvider({ children }) {
     setPurchaseModalProduct(null);
     setSellerModalProduct(null);
     setShowLocationModal(false);
+    setLastFocusedField(null);
     if (options.marketplaceTab) setMarketplaceTab(options.marketplaceTab);
     if (options.shoppingTab) setShoppingTab(options.shoppingTab);
     setActivePage(page);
@@ -360,6 +375,7 @@ export function AppProvider({ children }) {
     setPurchaseModalProduct(null);
     setSellerModalProduct(null);
     setShowLocationModal(false);
+    setLastFocusedField(null);
     setNavHistory((prev) => {
       if (prev.length <= 1) {
         setActivePage('home');
@@ -385,6 +401,8 @@ export function AppProvider({ children }) {
   );
 
   const switchParticipant = useCallback((nextUserId) => {
+    buyerLocationOverriddenRef.current = false;
+    setLastFocusedField(null);
     setActiveActorId(nextUserId);
     setActorId(nextUserId);
   }, []);
@@ -395,6 +413,7 @@ export function AppProvider({ children }) {
     if (res?.user) {
       setUserProfile(res.user);
       setLanguage(res.user.preferredLanguage || language);
+      buyerLocationOverriddenRef.current = false;
     }
     await refreshAll();
     showToast(language === 'te' ? 'ప్రొఫైల్ సేవ్ చేయబడింది' : 'Profile saved');
@@ -403,6 +422,7 @@ export function AppProvider({ children }) {
 
   const addAddress = async (payload) => {
     const res = await apiAddUserAddress(payload);
+    buyerLocationOverriddenRef.current = false;
     await refreshAll();
     showToast(language === 'te' ? 'చిరునామా జోడించబడింది' : 'Address saved');
     return res?.addresses;
@@ -745,8 +765,84 @@ export function AppProvider({ children }) {
             break;
           }
           case 'SEARCH_PRODUCTS': {
-            setBuyerSearchQuery(action.query ?? '');
-            if (action.category) setBuyerCategory(action.category);
+            const cleanQuery = String(action.query ?? '').trim();
+            const nextCategory = action.category || 'All';
+            if (activePage !== 'marketplace') {
+              navigateTo('marketplace', { marketplaceTab: 'buyer' });
+            } else {
+              setMarketplaceTab('buyer');
+            }
+            setBuyerSearchQuery(cleanQuery);
+            setBuyerCategory(nextCategory);
+
+            const hasExplicitClear =
+              buyerLocationOverriddenRef.current && !isValidLocation(buyerLocation);
+            const savedLoc = hasExplicitClear
+              ? { ...EMPTY_LOCATION }
+              : resolveSavedUserLocation(userProfile, buyerLocation);
+
+            if (isValidLocation(savedLoc)) {
+              setBuyerLocationState(savedLoc);
+            }
+
+            let searchProductsPool = products;
+            try {
+              const searchRes = await searchMarketplaceProducts({
+                q: cleanQuery || undefined,
+                category: nextCategory !== 'All' ? nextCategory : undefined,
+              });
+              if (Array.isArray(searchRes?.products)) {
+                searchProductsPool = searchRes.products;
+                setProducts((prev) => {
+                  const map = new Map(prev.map((p) => [p.id, p]));
+                  searchRes.products.forEach((p) => map.set(p.id, p));
+                  return Array.from(map.values());
+                });
+              }
+            } catch {
+              // Fall back to loaded products if network search fails transiently
+            }
+
+            const { results } = discoverProductsByLocation({
+              productQuery: cleanQuery,
+              category: nextCategory,
+              buyerLocation: savedLoc,
+              products: searchProductsPool,
+            });
+
+            if (!isValidLocation(savedLoc)) {
+              setShowLocationModal(true);
+              spokenSummary =
+                language === 'te'
+                  ? cleanQuery
+                    ? `మార్కెట్‌లో "${cleanQuery}" కోసం తెరిచాను, కానీ మీ గ్రామం వివరాలు లేవు. దగ్గరలోని విక్రేతలను చూడటానికి దయచేసి మీ స్థానాన్ని ఎంచుకోండి.`
+                    : 'మీ గ్రామం వివరాలు లేవు. దగ్గరలోని విక్రేతలను చూడటానికి దయచేసి మీ స్థానాన్ని ఎంచుకోండి.'
+                  : cleanQuery
+                    ? `I opened Marketplace for "${cleanQuery}", but I don't have your saved location yet. Please select your village or location to see nearby sellers.`
+                    : 'Please select your village or location so I can show nearby sellers.';
+            } else {
+              const buyerLocLabel = locationToFullLabel(savedLoc);
+              if (results.length > 0) {
+                const top = results[0];
+                const topLoc = [top.product.village, top.product.district]
+                  .filter(Boolean)
+                  .join(', ');
+                const sellerLabel = top.product.businessName || top.product.sellerName;
+                spokenSummary =
+                  language === 'te'
+                    ? cleanQuery
+                      ? `మీ ప్రాంతం (${buyerLocLabel}) దగ్గర "${cleanQuery}" కోసం ${results.length} ఉత్పత్తి${results.length > 1 ? 'లు' : ''} కనుగొనబడ్డాయి. మొదటిది: ${top.product.title} (${sellerLabel}, ${topLoc}) — ₹${top.product.price}/${top.product.unit}.`
+                      : `మీ ప్రాంతం (${buyerLocLabel}) దగ్గర ${results.length} ఉత్పత్తులు అందుబాటులో ఉన్నాయి.`
+                    : cleanQuery
+                      ? `Found ${results.length} matching listing${results.length > 1 ? 's' : ''} for "${cleanQuery}" near ${buyerLocLabel}. Top match: ${top.product.title} by ${sellerLabel} (${topLoc}) at ₹${top.product.price} per ${top.product.unit}.`
+                      : `Showing ${results.length} Marketplace listings near ${buyerLocLabel}.`;
+              } else {
+                spokenSummary =
+                  language === 'te'
+                    ? `మీ ప్రాంతం (${buyerLocLabel}) దగ్గర "${cleanQuery}" కోసం వెతికాము, కానీ ప్రస్తుతం సరిపోయే ఉత్పత్తులు లేదా విక్రేతలు అందుబాటులో లేరు.`
+                    : `Searched Marketplace near ${buyerLocLabel} for "${cleanQuery}", but no matching products or sellers are currently listed.`;
+              }
+            }
             break;
           }
           case 'FILTER_CATEGORY': {
@@ -891,6 +987,7 @@ export function AppProvider({ children }) {
       activePage,
       products,
       buyerLocation,
+      userProfile,
       showToast,
       applyDriverRoute,
       driverRouteFilter,
@@ -1182,6 +1279,7 @@ export function AppProvider({ children }) {
         activitySummary,
         buyerLocation,
         setBuyerLocation,
+        clearBuyerLocation,
         buyerSearchQuery,
         setBuyerSearchQuery,
         buyerCategory,

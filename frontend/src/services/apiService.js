@@ -51,6 +51,17 @@ export const fetchMarketplaceProducts = (filters = {}) => {
   return fetchApi(`/marketplace/products${qs ? `?${qs}` : ''}`);
 };
 
+export const searchMarketplaceProducts = (filters = {}) => {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      params.append(k, String(v).trim());
+    }
+  });
+  const qs = params.toString();
+  return fetchApi(`/marketplace/products/search${qs ? `?${qs}` : ''}`);
+};
+
 export const createMarketplaceProduct = (payload) =>
   fetchApi('/marketplace/products', { method: 'POST', body: JSON.stringify(payload) });
 

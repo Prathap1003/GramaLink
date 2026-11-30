@@ -1,7 +1,7 @@
-const dotenv = require('dotenv');
 const { z } = require('zod');
+const { loadProjectEnv } = require('./loadEnv');
 
-dotenv.config();
+loadProjectEnv();
 
 const resolvedPort =
   process.env.DEFAULT_APP_PORT ||

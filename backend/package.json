@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev",
+    "prisma:generate": "node scripts/run-prisma.js generate",
+    "prisma:migrate": "node scripts/run-prisma.js migrate dev",
+    "prisma:deploy": "node scripts/run-prisma.js migrate deploy",
+    "prisma:validate": "node scripts/run-prisma.js validate",
     "prisma:seed": "node prisma/seed.js"
   },
   "keywords": [],

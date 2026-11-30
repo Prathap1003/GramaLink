@@ -838,13 +838,319 @@ function matchProductInCatalog(query, products = []) {
   );
 }
 
+const NON_PRODUCT_TERMS = new Set([
+  'something',
+  'anything',
+  'everything',
+  'nothing',
+  'things',
+  'stuff',
+  'goods',
+  'items',
+  'item',
+  'product',
+  'products',
+  'parcel',
+  'parcels',
+  'package',
+  'order',
+  'orders',
+  'request',
+  'requests',
+  'route',
+  'routes',
+  'driver',
+  'drivers',
+  'marketplace',
+  'market',
+  'shopping',
+  'transport',
+  'profile',
+  'home',
+  'sellers',
+  'seller',
+  'shops',
+  'shop',
+  'vendors',
+  'vendor',
+  'near',
+  'nearby',
+  'me',
+]);
+
+function cleanExtractedProductTerm(raw) {
+  if (!raw) return '';
+  let s = translateKnownTerms(String(raw));
+  s = s
+    .replace(
+      /(?:దగ్గరలో|దగ్గర|సమీపంలో|ఉన్న|అమ్మేవారు|అమ్మే|అమ్మకందారులు|అమ్మకందారులను|వ్యాపారులు|చూపించు|చూపించండి|ఎక్కడ|దొరుకుతాయి|దొరుకుతుంది|దొరుకుతుందా|దొరుకుతాయా|నాకు|కావాలి|కొనాలి|వెతుకు|ఎవరు)/g,
+      ' '
+    )
+    .replace(/[.!?।,]+/g, ' ');
+  s = s
+    .replace(
+      /\b(?:nearby|near\s+me|near\s+by|around\s+me|around\s+here|closest|nearest|local|in\s+my\s+(?:area|village|town)|from\s+nearby|sellers?|vendors?|shops?|stores?|available|please|now|for\s+me|to\s+buy|who\s+sell|selling)\b/gi,
+      ' '
+    )
+    .replace(
+      /\b(?:daggatalo|daggaralo|daggara|unna|unnaya|unnaru|chupinchu|chupinchandi|chupiyyi|ammey|ammevaru|kavali|kaavali|konali|naku|naaku|evaru)\b/gi,
+      ' '
+    )
+    .replace(/^(?:a|an|some|the|any|for|of|fresh|good)\s+/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!s || s.length < 2) return '';
+  const words = s.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.every((w) => NON_PRODUCT_TERMS.has(w))) return '';
+  return /^[a-z0-9\s-]+$/i.test(s) ? titleCase(s) : s;
+}
+
+export function extractMarketplaceSearchQuery(rawText, { allowBareProduct = false } = {}) {
+  const full = String(rawText || '').trim();
+  if (!full) return '';
+
+  // Reject shopping-assistance delegation / parcel / sell-listing phrases
+  if (
+    /\b(?:someone\s+to\s+(?:shop|buy)|help\s+me\s+shop|upload\s+(?:my\s+)?(?:shopping\s+)?list|send\s+(?:a\s+)?parcel|ship\s+|dispatch\s+|courier\s+)\b/i.test(
+      full
+    )
+  ) {
+    return '';
+  }
+
+  const withoutGreeting = full
+    .replace(/^(?:hello|hi|hey|namaste|నమస్తే|ok|okay|please)[,!.\s]+/i, '')
+    .trim();
+
+  // Strip explicit "Open Marketplace and ..." preamble
+  const withoutMktPreamble = withoutGreeting
+    .replace(
+      /^(?:(?:open|go\s+to|navigate\s+to|visit|show\s+me|browse)\s+(?:the\s+)?(?:rural\s+|local\s+)?market\s*place(?:\s+and)?\s+)/i,
+      ''
+    )
+    .trim();
+
+  const clauses = withoutMktPreamble
+    .split(/[.!?।]+|\s+(?:and\s+)(?=(?:find|search|show|get|buy|check)\b)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  for (const clause of clauses) {
+    // 1. English product want/need/buy/find/search clauses
+    const enMatch = clause.match(
+      /^(?:i\s+(?:want|need|would\s+like|'d\s+like)\s+(?:to\s+(?:buy|get|find|purchase|order|search(?:\s+for)?)\s+)?|(?:can|could|would)\s+you\s+(?:please\s+)?(?:help\s+me\s+)?(?:find|search(?:\s+for)?|show(?:\s+me)?|get|buy)\s+|where\s+(?:can|do)\s+i\s+(?:buy|get|find)\s+|(?:i\s+am|i'm|im)\s+looking\s+for\s+|looking\s+for\s+|search(?:\s+for)?\s+|find\s+|buy\s+|get\s+(?:me\s+)?|show(?:\s+me)?\s+|need\s+|want\s+)(.+)$/i
+    );
+    if (enMatch) {
+      const candidateRaw = enMatch[1].trim();
+      // Guard: "I want to go/send/open..." is not a product query
+      if (!/^to\s+(?!buy\b|get\b|find\b|purchase\b|search\b)/i.test(candidateRaw)) {
+        const cleaned = cleanExtractedProductTerm(candidateRaw);
+        if (cleaned) return cleaned;
+      }
+    }
+
+    // 2. "sellers selling/for X"
+    const sellerForMatch = clause.match(
+      /^(?:nearby\s+)?(?:sellers?|shops?|vendors?|stores?)\s+(?:for|of|selling|with|having)\s+(.+)$/i
+    );
+    if (sellerForMatch) {
+      const cleaned = cleanExtractedProductTerm(sellerForMatch[1]);
+      if (cleaned) return cleaned;
+    }
+
+    // 3. Telugu & Tenglish need/search clauses
+    const teMatch = clause.match(
+      /^(?:నాకు\s+|naku\s+|naaku\s+)?(.+?)\s+(?:కావాలి|దొరుకుతుందా|దొరుకుతాయా|ఎక్కడ\s+దొరుకుతాయి|ఎక్కడ\s+దొరుకుతుంది|కొనాలి|kavali|kaavali|konali|dorukutunda|dorukutaya)(?:\s+.*)?$/i
+    );
+    if (teMatch) {
+      const cleaned = cleanExtractedProductTerm(teMatch[1]);
+      if (cleaned) return cleaned;
+    }
+
+    const teNearbyMatch = clause.match(/^(.+?)\s+(?:daggatalo|daggaralo|దగ్గరలో)\s+.*$/i);
+    if (teNearbyMatch) {
+      const cleaned = cleanExtractedProductTerm(teNearbyMatch[1]);
+      if (cleaned) return cleaned;
+    }
+  }
+
+  if (allowBareProduct) {
+    const cleanSingle = withoutMktPreamble.replace(/[.!?।,]+$/, '').trim();
+    for (const [teWord, enWord] of Object.entries(TELUGU_TO_ENGLISH_TERMS)) {
+      if (
+        cleanSingle === teWord ||
+        (cleanSingle.includes(teWord) && cleanSingle.split(/\s+/).length <= 4)
+      ) {
+        return enWord;
+      }
+    }
+    if (KNOWN_ENGLISH_PRODUCTS.has(cleanSingle.toLowerCase())) {
+      return titleCase(cleanSingle);
+    }
+  }
+
+  return '';
+}
+
+function isFocusedFieldActiveOnCurrentScreen(focusedField, activePage = 'home', activeTab = '', openModal = '') {
+  if (!focusedField?.form) return false;
+  switch (focusedField.form) {
+    case 'parcel':
+      return activePage === 'transport';
+    case 'marketplace_search':
+      return activePage === 'marketplace' && activeTab !== 'seller';
+    case 'marketplace_order':
+      return openModal === 'purchase';
+    case 'seller_listing':
+      return activePage === 'marketplace' && activeTab === 'seller';
+    case 'shopping':
+      return activePage === 'shopping';
+    case 'driver_route':
+      return activePage === 'driver';
+    case 'profile':
+      return activePage === 'profile';
+    default:
+      return true;
+  }
+}
+
+function isPlausibleFocusedFieldValue(rawText, focusedField, uiContext = {}) {
+  const clean = String(rawText || '').trim();
+  if (!clean || !focusedField?.form || !focusedField?.fieldKey) return false;
+
+  if (
+    !isFocusedFieldActiveOnCurrentScreen(
+      focusedField,
+      uiContext.activePage || 'home',
+      uiContext.activeTab || '',
+      uiContext.openModal || ''
+    )
+  ) {
+    return false;
+  }
+
+  const { form, fieldKey } = focusedField;
+  if (form === 'marketplace_search') return true;
+
+  // Multi-sentence utterances are never passive single-field dictation
+  if (/[.!?।]\s+\S/.test(clean)) return false;
+
+  // Reject utterances expressing application-level actions or questions
+  if (
+    /\b(?:want|need|buy|find|search|sellers?|nearby|near\s+me|around\s+me|open|go\s+to|navigate|show\s+me|send|ship|dispatch|parcel|order|orders|requests?|shopping|marketplace|transport|driver|profile|home|help|please|check|status|how|what|why|where|who|kavali|kaavali|chupinchu|vellu|vellali)\b/i.test(
+      clean
+    ) ||
+    /(?:కావాలి|చూపించు|వెళ్ళు|వెళ్లండి|తెరవండి|పంపాలి|కొనాలి|అభ్యర్థనలు|ఆర్డర్లు)/.test(clean)
+  ) {
+    return false;
+  }
+
+  const shortFields = new Set([
+    'origin',
+    'destination',
+    'pickupLocation',
+    'destinationLocation',
+    'dropLocation',
+    'shoppingLocation',
+    'deliveryLocation',
+    'parcelName',
+    'receiverName',
+    'title',
+    'titleTelugu',
+    'businessName',
+    'name',
+    'unit',
+  ]);
+  if (shortFields.has(fieldKey) && clean.split(/\s+/).length > 5) {
+    return false;
+  }
+
+  return true;
+}
+
+const EXPLICIT_FIELD_ALIASES = [
+  { names: ['route origin', 'driver origin', 'origin'], form: 'driver_route', fieldKey: 'origin', label: 'Route Origin', page: 'driver' },
+  { names: ['route destination', 'driver destination', 'destination'], form: 'driver_route', fieldKey: 'destination', label: 'Route Destination', page: 'driver' },
+  { names: ['pickup location', 'pickup'], form: 'parcel', fieldKey: 'pickupLocation', label: 'Pickup Location', page: 'transport' },
+  { names: ['destination location', 'delivery destination'], form: 'parcel', fieldKey: 'destinationLocation', label: 'Destination Location', page: 'transport' },
+  { names: ['receiver name'], form: 'parcel', fieldKey: 'receiverName', label: 'Receiver Name', page: 'transport' },
+  { names: ['receiver phone'], form: 'parcel', fieldKey: 'receiverPhone', label: 'Receiver Phone', page: 'transport' },
+  { names: ['parcel name'], form: 'parcel', fieldKey: 'parcelName', label: 'Parcel Name', page: 'transport' },
+  { names: ['market location', 'shopping location'], form: 'shopping', fieldKey: 'shoppingLocation', label: 'Market Location', page: 'shopping' },
+  { names: ['delivery location'], form: 'shopping', fieldKey: 'deliveryLocation', label: 'Delivery Location', page: 'shopping' },
+];
+
+function matchExplicitFieldCommand(rawText, activePage = 'home') {
+  const clean = String(rawText || '').trim().replace(/[.!?।]+$/, '').trim();
+  if (!clean) return null;
+
+  let fieldPhrase = '';
+  let rawValue = '';
+
+  const p1 = clean.match(
+    /^(?:please\s+)?(?:put|set|make|enter|fill|type|update|change|assign)\s+(.+?)\s+(?:as|in|into|for)\s+(?:the\s+|my\s+)?([a-z\s]+)$/i
+  );
+  if (p1) {
+    rawValue = p1[1].trim();
+    fieldPhrase = p1[2].trim().toLowerCase();
+  } else {
+    const p2 = clean.match(
+      /^(?:please\s+)?(?:put|set|make|enter|fill|type|update|change)\s+(?:the\s+|my\s+)?([a-z\s]+?)\s+(?:to|as|is|=)\s+(.+)$/i
+    );
+    if (p2) {
+      fieldPhrase = p2[1].trim().toLowerCase();
+      rawValue = p2[2].trim();
+    }
+  }
+
+  if (!fieldPhrase || !rawValue) return null;
+
+  for (const spec of EXPLICIT_FIELD_ALIASES) {
+    if (spec.names.includes(fieldPhrase)) {
+      let targetSpec = spec;
+      if (fieldPhrase === 'destination' && activePage === 'transport') {
+        targetSpec = {
+          form: 'parcel',
+          fieldKey: 'destinationLocation',
+          label: 'Destination Location',
+          page: 'transport',
+        };
+      }
+      const value = titleCase(translateKnownTerms(rawValue));
+      const actions = [];
+      if (targetSpec.page && activePage !== targetSpec.page) {
+        actions.push({ type: 'NAVIGATE', page: targetSpec.page });
+      }
+      actions.push({
+        type: 'SET_FIELDS',
+        targetForm: targetSpec.form,
+        fields: { [targetSpec.fieldKey]: value },
+      });
+      return {
+        actions,
+        reply: `Updated ${targetSpec.label} to "${value}".`,
+        replyTe: `${targetSpec.label} విలువ "${value}" గా మార్చబడింది.`,
+        needsClarification: false,
+        confidence: 0.94,
+        workflow: targetSpec.form,
+        source: 'local',
+      };
+    }
+  }
+
+  return null;
+}
+
 function mapFocusedFieldValue(rawText, focusedField) {
   const clean = String(rawText || '').trim();
   if (!clean || !focusedField?.form || !focusedField?.fieldKey) return null;
   const { form, fieldKey, label } = focusedField;
 
   if (form === 'marketplace_search') {
-    const query = translateKnownTerms(clean.replace(/^(?:search(?:\s+for)?|find|show\s+me)\s+/i, ''));
+    const query = cleanExtractedProductTerm(
+      clean.replace(/^(?:search(?:\s+for)?|find|show\s+me)\s+/i, '')
+    ) || translateKnownTerms(clean.replace(/^(?:search(?:\s+for)?|find|show\s+me)\s+/i, ''));
     return {
       actions: [
         { type: 'NAVIGATE', page: 'marketplace', tab: 'buyer' },
@@ -1347,20 +1653,10 @@ export function interpretVoiceLocally(rawText, uiContext = {}) {
     };
   }
 
-  // 10. Focused Input Field Context (when user clicked/focused a field before speaking)
-  const mentionsExplicitAnotherAction =
-    /\b(?:open|go\s+to|navigate|search|buy|order|sell|marketplace|shopping|transport|driver|orders|profile)\b/i.test(
-      lower
-    );
-  if (lastFocusedField && !mentionsExplicitAnotherAction) {
-    const focusedPlan = mapFocusedFieldValue(text, lastFocusedField);
-    if (focusedPlan) {
-      return {
-        ...focusedPlan,
-        needsClarification: false,
-        source: 'local',
-      };
-    }
+  // 10. Explicit Named Field Assignment (e.g., "Put Tenali as route origin")
+  const explicitFieldPlan = matchExplicitFieldCommand(text, activePage);
+  if (explicitFieldPlan) {
+    return explicitFieldPlan;
   }
 
   // 11. Marketplace Modal Order Fields (when Purchase Request modal is open)
@@ -1429,7 +1725,7 @@ export function interpretVoiceLocally(rawText, uiContext = {}) {
     };
   }
 
-  // 13. Marketplace Product Buy / Search / Category Filter
+  // 13. Marketplace Product Buy / Search / Nearby Seller Discovery (Intent takes priority over passive field focus!)
   if (/\b(?:reset\s+filters?|clear\s+(?:search|filters?)|show\s+all\s+products?)\b/i.test(lower)) {
     return {
       actions: [
@@ -1494,49 +1790,42 @@ export function interpretVoiceLocally(rawText, uiContext = {}) {
     };
   }
 
-  // Marketplace Search (English, Telugu, Tenglish)
-  let searchTerm = '';
-  const explicitSearchMatch = text.match(
-    /^(?:i\s+want\s+to\s+buy|i\s+need\s+to\s+buy|where\s+can\s+i\s+(?:buy|get|find)|looking\s+for|search\s+for|search|find\s+nearby|find|buy|show\s+me)\s+(?:a|an|some|the)?\s*(.+)$/i
-  );
-  if (explicitSearchMatch) {
-    searchTerm = translateKnownTerms(explicitSearchMatch[1].replace(/[.!?।,]+$/, '').trim());
-  }
-
-  if (!searchTerm) {
-    const teNeedMatch = text.match(/^(?:నాకు\s+|naku\s+|naaku\s+)?(.+?)\s+(?:కావాలి|ఎక్కడ\s+దొరుకుతాయి|kavali|kaavali)[.!?।,]*$/i);
-    if (teNeedMatch) {
-      searchTerm = translateKnownTerms(teNeedMatch[1].trim());
-    }
-  }
-
-  for (const [teWord, enWord] of Object.entries(TELUGU_TO_ENGLISH_TERMS)) {
-    if ((searchTerm && searchTerm.includes(teWord)) || text.trim() === teWord || (text.includes(teWord) && text.split(/\s+/).length <= 4)) {
-      searchTerm = enWord;
-      break;
-    }
-  }
-
-  if (!searchTerm && KNOWN_ENGLISH_PRODUCTS.has(lower)) {
-    searchTerm = titleCase(lower);
-  }
-
-  if (searchTerm && searchTerm.length >= 2) {
+  // Explicit natural-language product search & nearby-seller discovery (English, Telugu, Tenglish)
+  const explicitSearchTerm = extractMarketplaceSearchQuery(text, { allowBareProduct: false });
+  if (explicitSearchTerm && explicitSearchTerm.length >= 2) {
     return {
       actions: [
         { type: 'NAVIGATE', page: 'marketplace', tab: 'buyer' },
-        { type: 'SEARCH_PRODUCTS', query: searchTerm },
+        { type: 'SEARCH_PRODUCTS', query: explicitSearchTerm },
       ],
-      reply: `Searching Marketplace for "${searchTerm}".`,
-      replyTe: `మార్కెట్‌లో "${searchTerm}" కోసం చూపిస్తున్నాను.`,
+      reply: `Searching Marketplace for "${explicitSearchTerm}".`,
+      replyTe: `మార్కెట్‌లో "${explicitSearchTerm}" కోసం చూపిస్తున్నాను.`,
       needsClarification: false,
-      confidence: 0.88,
+      confidence: 0.9,
       workflow: 'marketplace_search',
       source: 'local',
     };
   }
 
-  // 14. Shopping / Seller / Driver / Profile form fields when already on those pages
+  if (
+    /\b(?:nearby\s+sellers?|sellers?\s+near\s+me|local\s+sellers?|nearby\s+shops?)\b/i.test(lower) ||
+    /(?:దగ్గరలో\s+ఉన్న\s+అమ్మకందారులు|దగ్గరలో\s+అమ్మేవారు)/.test(text)
+  ) {
+    return {
+      actions: [
+        { type: 'NAVIGATE', page: 'marketplace', tab: 'buyer' },
+        { type: 'SEARCH_PRODUCTS', query: '' },
+      ],
+      reply: 'Showing nearby Marketplace sellers for your saved location.',
+      replyTe: 'మీ ప్రాంతం దగ్గరలోని మార్కెట్ విక్రేతలను చూపిస్తున్నాను.',
+      needsClarification: false,
+      confidence: 0.89,
+      workflow: 'marketplace_search',
+      source: 'local',
+    };
+  }
+
+  // 14. Shopping / Seller / Profile form fields when already on those pages
   if (activePage === 'shopping') {
     const shopFields = {};
     const mktMatch = text.match(/\b(?:market(?:\s+location)?|shopping\s+location|shop\s+(?:at|in|from))\s+(?:is\s+)?([A-Za-z\u0C00-\u0C7F]{2,28}(?:\s+[A-Za-z\u0C00-\u0C7F]{2,20})?)(?=\s*(?:,|and|delivery|budget|$))/i);
@@ -1597,6 +1886,35 @@ export function interpretVoiceLocally(rawText, uiContext = {}) {
         source: 'local',
       };
     }
+  }
+
+  // 15. Passive Focused Input Field Dictation (ONLY when no application intent matched AND text is plausible short field data for active screen)
+  if (isPlausibleFocusedFieldValue(text, lastFocusedField, uiContext)) {
+    const focusedPlan = mapFocusedFieldValue(text, lastFocusedField);
+    if (focusedPlan) {
+      return {
+        ...focusedPlan,
+        needsClarification: false,
+        source: 'local',
+      };
+    }
+  }
+
+  // 16. Bare single-word product query when no focused field captured it
+  const bareProductTerm = extractMarketplaceSearchQuery(text, { allowBareProduct: true });
+  if (bareProductTerm && bareProductTerm.length >= 2) {
+    return {
+      actions: [
+        { type: 'NAVIGATE', page: 'marketplace', tab: 'buyer' },
+        { type: 'SEARCH_PRODUCTS', query: bareProductTerm },
+      ],
+      reply: `Searching Marketplace for "${bareProductTerm}".`,
+      replyTe: `మార్కెట్‌లో "${bareProductTerm}" కోసం చూపిస్తున్నాను.`,
+      needsClarification: false,
+      confidence: 0.86,
+      workflow: 'marketplace_search',
+      source: 'local',
+    };
   }
 
   // Low-confidence / natural fallback -> eligible for server Gemini NLU
@@ -1980,31 +2298,7 @@ export function parseVoiceCommand(rawText, context = {}) {
     }
   }
 
-  let searchTerm = '';
-  const explicitSearchMatch = text.match(
-    /^(?:i\s+want\s+to\s+buy|i\s+need\s+to\s+buy|looking\s+for|search\s+for|search|find\s+nearby|find|buy|show\s+me)\s+(?:a|an|some|the)?\s*(.+)$/i
-  );
-  if (explicitSearchMatch) {
-    searchTerm = explicitSearchMatch[1].replace(/[.!?।,]+$/, '').trim();
-  }
-
-  if (!searchTerm) {
-    const teNeedMatch = text.match(/^(?:నాకు\s+)?(.+?)\s+(?:కావాలి|kavali|kaavali)[.!?।,]*$/i);
-    if (teNeedMatch) {
-      searchTerm = teNeedMatch[1].trim();
-    }
-  }
-
-  for (const [teWord, enWord] of Object.entries(TELUGU_TO_ENGLISH_TERMS)) {
-    if ((searchTerm && searchTerm.includes(teWord)) || text.trim() === teWord || (text.includes(teWord) && text.split(/\s+/).length <= 4)) {
-      searchTerm = enWord;
-      break;
-    }
-  }
-
-  if (!searchTerm && KNOWN_ENGLISH_PRODUCTS.has(lower)) {
-    searchTerm = lower;
-  }
+  const searchTerm = extractMarketplaceSearchQuery(text, { allowBareProduct: true });
 
   if (!searchTerm || searchTerm.length < 2) {
     return {

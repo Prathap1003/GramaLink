@@ -1,3 +1,6 @@
+const { loadProjectEnv } = require('../src/config/loadEnv');
+
+loadProjectEnv();
 
 const { PrismaClient } = require('@prisma/client');
 
